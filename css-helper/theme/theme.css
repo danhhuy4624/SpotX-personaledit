@@ -92,6 +92,39 @@ body {
     background: none !important;
 }
 
+/* artist banner, it stays in place behind the page and fades out while scrolling */
+[data-spotx="banner"] {
+    background-color: transparent !important;
+    opacity: var(--spotx-fade) !important;
+}
+
+/* gray cards that do not use the color tokens, such as About on artist pages */
+[data-spotx="card"] {
+    background-color: var(--spotx-card) !important;
+}
+
+/* lyrics, :is(#id) outranks the class names in css-helper/lyrics-color */
+:is(#spotx-rank, [data-testid="lyrics-npv-section"], [data-spotx="lyrics"]) {
+    background: var(--spotx-lyrics) !important;
+}
+
+:is(#spotx-rank, [data-testid="lyrics-npv-section"]) [data-spotx="lyrics"] {
+    background: transparent !important;
+}
+
+:is(#spotx-rank, [data-testid="lyrics-npv-section"], [data-testid="lyrics-npv-section"] *, [data-spotx="lyrics"], [data-spotx="lyrics"] *) {
+    --lyrics-color-background: transparent !important;
+    --lyrics-color-active: var(--spotx-lyricsText) !important;
+    --lyrics-color-inactive: var(--spotx-lyricsDim) !important;
+    --lyrics-color-passed: var(--spotx-lyricsDim) !important;
+    --current: var(--spotx-lyricsText) !important;
+    --hover: var(--spotx-lyricsText) !important;
+    --next: var(--spotx-lyricsDim) !important;
+    --past: var(--spotx-lyricsDim) !important;
+    --musixmatch: var(--spotx-lyricsDim) !important;
+    --text-base: var(--spotx-lyricsText) !important;
+}
+
 /* the bar that stays at the top while scrolling, tracks pass underneath it */
 [data-spotx="header"] {
     background: var(--spotx-surface) !important;

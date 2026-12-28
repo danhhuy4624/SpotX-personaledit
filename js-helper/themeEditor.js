@@ -25,7 +25,9 @@
         return {
             on: true, preset: name, colors: { ...preset.colors }, font: preset.font || '', fontFile: '',
             background: preset.background || '', backgroundFile: '',
-            panelOpacity: preset.panelOpacity, barOpacity: preset.barOpacity, cardOpacity: preset.cardOpacity, shade: preset.shade, blur: preset.blur
+            panelOpacity: preset.panelOpacity, barOpacity: preset.barOpacity, cardOpacity: preset.cardOpacity, shade: preset.shade, blur: preset.blur,
+            // Empty lyrics colors follow the theme
+            lyrics: '', lyricsText: '', lyricsOpacity: preset.cardOpacity
         };
     };
 
@@ -40,6 +42,9 @@
             const merged = { ...state, ...saved, colors: { ...state.colors } };
             for (const key of Object.keys(COLORS)) {
                 if (saved.colors && isColor(saved.colors[key])) merged.colors[key] = saved.colors[key];
+            }
+            for (const key of ['lyrics', 'lyricsText']) {
+                if (!isColor(merged[key])) merged[key] = '';
             }
             for (const key of ['fontFile', 'backgroundFile']) {
                 if (merged[key] !== 'saved') merged[key] = '';
@@ -126,43 +131,84 @@
     // A picture, not a gradient or the grain that Spotify lays over the cover color
     const isPhoto = (node, style) => node.matches('img, video, canvas') || (style.backgroundImage.match(/url\([^)]*\)/g) || []).some((url) => !/svg/i.test(url));
     const isThemeColor = (color) => {
-        const [red, green, blue] = (color.match(/[\d.]+/g) || []).map(Number);
+        const [red, green, blue] = channels(color);
         return ['main', 'elevated', 'highlight'].some((key) => {
             const value = parseInt(state.colors[key].slice(1), 16);
             return red === value >> 16 && green === ((value >> 8) & 255) && blue === (value & 255);
         });
     };
 
+    const LYRICS = '[data-testid="lyrics-npv-section"], [data-spotx="lyrics"]';
+    const channels = (color) => (color.match(/[\d.]+/g) || []).map(Number);
+
+    let scroller = null;
+    const scrolled = () => (scroller && scroller.isConnected ? scroller.scrollTop : 0);
+    let bannerHeight = 0;
+    const fade = () => set('fade', bannerHeight ? Math.max(0, 1 - scrolled() / (bannerHeight * 0.8)) : 1);
+
     // Artist, album and playlist pages are tinted with a color from the cover, which would hide the background
-    const clearTint = (height) => {
-        const page = [...document.querySelectorAll('[data-spotx="panel"]')].sort((a, b) => b.offsetWidth - a.offsetWidth)[0];
+    const clearTint = (panels) => {
+        const page = panels[0];
         if (!page) return;
+        // The banner can sit next to the panel instead of inside it
+        let scope = page;
+        while (scope.parentElement && scope.parentElement.dataset.spotx !== 'shell' && scope.parentElement.offsetWidth <= page.offsetWidth + 20) scope = scope.parentElement;
+        const top = page.getBoundingClientRect().top;
         const wide = [];
         const photos = [];
-        for (const node of page.querySelectorAll('*')) {
+        for (const node of scope.querySelectorAll('*')) {
+            if (node === page || node.contains(page) || node.closest(LYRICS)) continue;
             if (node.offsetWidth < page.offsetWidth * 0.9 && !node.matches('img, video, canvas')) continue;
             const rect = node.getBoundingClientRect();
             if (rect.width < page.offsetWidth * 0.9 || rect.height < 40) continue;
-            if (['tint', 'header'].includes(node.dataset.spotx)) delete node.dataset.spotx;
+            const wasBanner = node.dataset.spotx === 'banner';
+            if (wasBanner || ['tint', 'header'].includes(node.dataset.spotx)) delete node.dataset.spotx;
             const style = getComputedStyle(node);
-            if (isPhoto(node, style)) photos.push(rect);
+            const atTop = Math.abs(rect.top + scrolled() - top) < 10 ||
+                (Math.abs(rect.top - top) < 10 && (wasBanner || !scroller || !scroller.contains(node)));
+            if (isPhoto(node, style)) photos.push([node, rect, atTop]);
             else wide.push([node, rect, style]);
         }
+        const banners = photos.filter(([, rect, atTop]) => atTop && rect.height >= 100);
+        bannerHeight = Math.max(0, ...banners.map(([, rect]) => rect.height));
+        for (const [node] of banners) mark(node, 'banner');
+
+        const over = (rect, list) => list.some(([, photo]) => Math.min(photo.bottom, rect.bottom) - Math.max(photo.top, rect.top) > rect.height * 0.8);
         for (const [node, rect, style] of wide) {
-            // Keep the shading that makes the name readable on the artist's banner
-            const onPhoto = photos.some((photo) => {
-                const overlap = Math.min(photo.bottom, rect.bottom) - Math.max(photo.top, rect.top);
-                return overlap > rect.height * 0.8;
-            });
-            if (onPhoto) continue;
+            const painted = isPaint(style.backgroundColor);
             const tinted = (part) => part.backgroundImage !== 'none' || (isPaint(part.backgroundColor) && !isThemeColor(part.backgroundColor));
+            if (over(rect, banners) && !banners.some(([banner]) => node.contains(banner) || banner.contains(node))) {
+                // Shading keeps the name readable, a solid color would cover the banner while scrolling
+                const [red, green, blue, alpha = 1] = channels(style.backgroundColor);
+                const shading = !painted || (alpha < 1 && Math.max(red, green, blue) - Math.min(red, green, blue) < 10);
+                const pinned = !scroller || !scroller.contains(node);
+                if (!shading) mark(node, 'tint');
+                else if ((painted || style.backgroundImage !== 'none') && pinned) mark(node, 'banner');
+                continue;
+            }
+            if (over(rect, photos) && !painted) continue;
             if (rect.height < 100) {
-                if (node.style.backgroundColor && Math.abs(rect.top - page.getBoundingClientRect().top) < 10 && tinted(style)) mark(node, 'header');
+                if (node.style.backgroundColor && Math.abs(rect.top - top) < 10 && tinted(style)) mark(node, 'header');
             } else if (tinted(style) || ['::before', '::after'].some((name) => {
                 const part = getComputedStyle(node, name);
                 return part.content !== 'none' && tinted(part);
             })) {
                 mark(node, 'tint');
+            }
+        }
+    };
+
+    // Dark gray cards with a fixed color ignore Spotify's color tokens
+    const markCards = (panels) => {
+        for (const panel of panels) {
+            for (const node of panel.querySelectorAll('*')) {
+                const old = node.dataset.spotx;
+                if ((old && old !== 'card') || node.offsetWidth < 120 || node.offsetHeight < 60 || node.closest(LYRICS)) continue;
+                if (old) delete node.dataset.spotx;
+                const style = getComputedStyle(node);
+                const [red, green, blue, alpha = 1] = channels(style.backgroundColor);
+                const gray = alpha === 1 && red === green && green === blue && red >= 16 && red <= 72;
+                if (gray && !isPhoto(node, style)) mark(node, node.parentElement.closest('[data-spotx="card"]') ? 'clear' : 'card');
             }
         }
     };
@@ -183,15 +229,17 @@
         if (!app) return;
         for (let node = app; node && node !== document.body; node = node.parentElement) mark(node, 'shell');
 
-        const visit = (parent, inside, depth) => {
+        const visit = (parent, inside, depth, full = 0) => {
             for (const node of parent.children) {
                 if (node.id === 'spotx-theme-button' || node.id === 'spotx-theme-panel') continue;
+                if (node.matches('[style*="--lyrics-color-background"]')) { mark(node, 'lyrics'); continue; }
+                if (node.matches('[data-testid="lyrics-npv-section"]')) continue;
                 const rect = node.getBoundingClientRect();
                 let role = '';
                 if (inside) {
                     const large = inside === 'bar'
                         ? rect.width >= width * 0.5 && rect.height >= 40
-                        : rect.width >= 56 && rect.height >= height * 0.4;
+                        : rect.width >= full * 0.95 && rect.height >= height * 0.4;
                     if (!large) continue;
                     if (node.dataset.spotx === 'clear' || (isPainted(node) && !node.matches('img, video, canvas'))) role = 'clear';
                 } else if (rect.width >= width * 0.6 && rect.top >= height * 0.7 && rect.height >= 40) {
@@ -207,12 +255,17 @@
                 }
                 if (role) mark(node, role);
                 else if (node.dataset.spotx) delete node.dataset.spotx;
-                if (depth < 16) visit(node, inside || (role === 'panel' || role === 'bar' ? role : ''), depth + 1);
+                if (depth < 16) visit(node, inside || (role === 'panel' || role === 'bar' ? role : ''), depth + 1, full || (role === 'panel' ? rect.width : 0));
             }
         };
         visit(app, '', 0);
-        clearTint(height);
+        const panels = [...document.querySelectorAll('[data-spotx="panel"]')].sort((a, b) => b.offsetWidth - a.offsetWidth);
+        clearTint(panels);
+        markCards(panels);
+        fade();
     };
+
+    const lyricsColor = (key) => state[key] || state.colors[key === 'lyrics' ? 'elevated' : 'text'];
 
     let fontKey = '';
     let imageKey = '';
@@ -260,6 +313,9 @@
         set('bar', rgba(state.colors.main, clamp(state.barOpacity, 1, 0.8)));
         set('card', rgba(state.colors.elevated, clamp(state.cardOpacity, 1, 0.7)));
         set('surface', rgba(state.colors.main, clamp(state.cardOpacity, 1, 0.7)));
+        set('lyrics', rgba(lyricsColor('lyrics'), clamp(state.lyricsOpacity, 1, 0.7)));
+        set('lyricsText', lyricsColor('lyricsText'));
+        set('lyricsDim', rgba(lyricsColor('lyricsText'), 0.55));
         set('shade', rgba(state.colors.main, clamp(state.shade, 1, 0)));
         layout();
         set('blur', `${clamp(state.blur, 100, 0)}px`);
@@ -355,10 +411,9 @@
             presetRow.append(choice);
         }
 
-        const colorFields = Object.entries(COLORS).map(([key, text]) => {
+        const colorField = (text, read, update) => {
             const picker = el('input', { type: 'color', ariaLabel: `${text} color` });
             const hex = el('input', { type: 'text', className: 'spotx-hex', maxLength: 7, spellcheck: false, ariaLabel: `${text} color code` });
-            const update = (value) => change({ preset: '', colors: { ...state.colors, [key]: value } });
             picker.oninput = () => update(picker.value);
             hex.oninput = () => {
                 const value = hex.value.startsWith('#') ? hex.value : `#${hex.value}`;
@@ -366,13 +421,16 @@
                 if (isColor(value)) update(value);
             };
             updates.push(() => {
-                picker.value = state.colors[key];
+                picker.value = read();
                 if (document.activeElement === hex) return;
-                hex.value = state.colors[key];
+                hex.value = read();
                 hex.classList.remove('spotx-bad');
             });
             return field(text, picker, hex);
-        });
+        };
+        const colorFields = Object.entries(COLORS).map(([key, text]) => colorField(text, () => state.colors[key],
+            (value) => change({ preset: '', colors: { ...state.colors, [key]: value } })));
+        const lyricsFields = [['lyrics', 'Lyrics panel'], ['lyricsText', 'Lyrics text']].map(([key, text]) => colorField(text, () => lyricsColor(key), (value) => change({ [key]: value })));
 
         const fontSelect = el('select', {}, el('option', { value: '', textContent: "Spotify's font" }),
             ...FONTS.map((name) => el('option', { value: name, textContent: name })),
@@ -458,6 +516,7 @@
             el('main', {},
                 presetRow,
                 el('h3', { textContent: 'Colors' }), ...colorFields,
+                el('h3', { textContent: 'Lyrics' }), ...lyricsFields, slider('Panel opacity', 'lyricsOpacity', 1, 0.05),
                 el('h3', { textContent: 'Font' }), field('Font', fontSelect), fontName, el('div', { className: 'spotx-row' }, fontFile),
                 el('h3', { textContent: 'Background' }), el('div', { className: 'spotx-row' }, imageFile, noImage), link,
                 slider('Darken', 'shade', 1, 0.05), slider('Blur', 'blur', 40, 1),
@@ -527,6 +586,12 @@
             waiting = true;
             setTimeout(() => { waiting = false; place(); layout(); }, 100);
         }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+        document.addEventListener('scroll', ({ target }) => {
+            const page = target.nodeType === 1 && target.closest('[data-spotx="panel"]');
+            if (!page || target.offsetWidth < window.innerWidth * 0.3 || target.scrollHeight <= target.clientHeight) return;
+            scroller = target;
+            fade();
+        }, { capture: true, passive: true });
         window.addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(layout, 200); });
         setTimeout(place, 10500);
         place();
