@@ -173,6 +173,7 @@ You can specify various parameters for a more flexible installation, more [detai
 Click the palette button next to your profile picture in Spotify, or press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd>. You can pick a theme and change the colors, font and background. Changes show right away and are kept when you restart Spotify.
 
 - To see the background more clearly, lower the sliders under **Opacity over the background**.
+- While a theme is on, artist, album and playlist pages are not tinted with the color of the cover.
 - **Reset** goes back to Spotify's own look.
 - Install with `-theme_editor_off` to leave the editor out.
 

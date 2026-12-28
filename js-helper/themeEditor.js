@@ -120,9 +120,51 @@
     backdrop.id = 'spotx-theme-background';
 
     const mark = (node, role) => { if (node.dataset.spotx !== role) node.dataset.spotx = role; };
-    const isPainted = (node) => {
-        const color = getComputedStyle(node).backgroundColor;
-        return color !== 'transparent' && !/^rgba\(.*, 0\)$/.test(color);
+    const isPaint = (color) => color !== 'transparent' && !/^rgba\(.*, 0\)$/.test(color);
+    const isPainted = (node) => isPaint(getComputedStyle(node).backgroundColor);
+
+    // A picture, not a gradient or the grain that Spotify lays over the cover color
+    const isPhoto = (node, style) => node.matches('img, video, canvas') || (style.backgroundImage.match(/url\([^)]*\)/g) || []).some((url) => !/svg/i.test(url));
+    const isThemeColor = (color) => {
+        const [red, green, blue] = (color.match(/[\d.]+/g) || []).map(Number);
+        return ['main', 'elevated', 'highlight'].some((key) => {
+            const value = parseInt(state.colors[key].slice(1), 16);
+            return red === value >> 16 && green === ((value >> 8) & 255) && blue === (value & 255);
+        });
+    };
+
+    // Artist, album and playlist pages are tinted with a color from the cover, which would hide the background
+    const clearTint = (height) => {
+        const page = [...document.querySelectorAll('[data-spotx="panel"]')].sort((a, b) => b.offsetWidth - a.offsetWidth)[0];
+        if (!page) return;
+        const wide = [];
+        const photos = [];
+        for (const node of page.querySelectorAll('*')) {
+            if (node.offsetWidth < page.offsetWidth * 0.9 && !node.matches('img, video, canvas')) continue;
+            const rect = node.getBoundingClientRect();
+            if (rect.width < page.offsetWidth * 0.9 || rect.height < 40) continue;
+            if (['tint', 'header'].includes(node.dataset.spotx)) delete node.dataset.spotx;
+            const style = getComputedStyle(node);
+            if (isPhoto(node, style)) photos.push(rect);
+            else wide.push([node, rect, style]);
+        }
+        for (const [node, rect, style] of wide) {
+            // Keep the shading that makes the name readable on the artist's banner
+            const onPhoto = photos.some((photo) => {
+                const overlap = Math.min(photo.bottom, rect.bottom) - Math.max(photo.top, rect.top);
+                return overlap > rect.height * 0.8;
+            });
+            if (onPhoto) continue;
+            const tinted = (part) => part.backgroundImage !== 'none' || (isPaint(part.backgroundColor) && !isThemeColor(part.backgroundColor));
+            if (rect.height < 100) {
+                if (node.style.backgroundColor && Math.abs(rect.top - page.getBoundingClientRect().top) < 10 && tinted(style)) mark(node, 'header');
+            } else if (tinted(style) || ['::before', '::after'].some((name) => {
+                const part = getComputedStyle(node, name);
+                return part.content !== 'none' && tinted(part);
+            })) {
+                mark(node, 'tint');
+            }
+        }
     };
 
     const layout = () => {
@@ -169,6 +211,7 @@
             }
         };
         visit(app, '', 0);
+        clearTint(height);
     };
 
     let fontKey = '';
@@ -475,11 +518,15 @@
 
         let resizing = 0;
         let waiting = false;
-        new MutationObserver(() => {
+        new MutationObserver((changes) => {
             if (waiting) return;
+            // The cover color arrives later as an inline style, other style changes are progress bars and the like
+            const relevant = changes.some(({ type, target }) => type === 'childList' ||
+                (/background|--/.test(target.getAttribute('style')) && target.offsetWidth > window.innerWidth * 0.3));
+            if (!relevant) return;
             waiting = true;
-            setTimeout(() => { waiting = false; place(); layout(); }, 300);
-        }).observe(document.body, { childList: true, subtree: true });
+            setTimeout(() => { waiting = false; place(); layout(); }, 100);
+        }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
         window.addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(layout, 200); });
         setTimeout(place, 10500);
         place();

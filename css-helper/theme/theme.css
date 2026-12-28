@@ -85,6 +85,19 @@ body {
     background-color: transparent !important;
 }
 
+/* color that Spotify takes from the cover on artist, album and playlist pages */
+[data-spotx="tint"],
+[data-spotx="tint"]::before,
+[data-spotx="tint"]::after {
+    background: none !important;
+}
+
+/* the bar that stays at the top while scrolling, tracks pass underneath it */
+[data-spotx="header"] {
+    background: var(--spotx-surface) !important;
+    backdrop-filter: blur(16px);
+}
+
 /* cards, headers and lists inside the panels, menus and dialogs stay solid */
 [data-spotx="panel"],
 [data-spotx="panel"] .encore-base-set {
