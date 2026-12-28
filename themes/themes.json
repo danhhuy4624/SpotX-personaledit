@@ -1,0 +1,142 @@
+{
+    "spotify": {
+        "label": "Original Spotify colors",
+        "colors": {
+            "main": "#121212",
+            "elevated": "#1f1f1f",
+            "highlight": "#2a2a2a",
+            "text": "#ffffff",
+            "subtext": "#b3b3b3",
+            "accent": "#1ed760",
+            "accentHover": "#3be477",
+            "onAccent": "#000000"
+        },
+        "font": "",
+        "background": "",
+        "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
+        "shade": 0.0,
+        "blur": 0
+    },
+    "midnight": {
+        "label": "Deep blue",
+        "colors": {
+            "main": "#0b1020",
+            "elevated": "#161d33",
+            "highlight": "#222b48",
+            "text": "#eef2ff",
+            "subtext": "#a5b0d0",
+            "accent": "#7aa2ff",
+            "accentHover": "#98b8ff",
+            "onAccent": "#0b1020"
+        },
+        "font": "Segoe UI",
+        "background": "linear-gradient(135deg, #0b1020, #1d2b64 60%, #3a2a6d)",
+        "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
+        "shade": 0.0,
+        "blur": 0
+    },
+    "ocean": {
+        "label": "Teal and sea green",
+        "colors": {
+            "main": "#06191d",
+            "elevated": "#0f2a30",
+            "highlight": "#193c44",
+            "text": "#e9fbfb",
+            "subtext": "#9cc3c6",
+            "accent": "#2dd4bf",
+            "accentHover": "#5ee3d2",
+            "onAccent": "#06191d"
+        },
+        "font": "Segoe UI",
+        "background": "linear-gradient(160deg, #06191d, #0b4a5a 65%, #0f766e)",
+        "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
+        "shade": 0.0,
+        "blur": 0
+    },
+    "forest": {
+        "label": "Dark green",
+        "colors": {
+            "main": "#0d1610",
+            "elevated": "#18251c",
+            "highlight": "#25372a",
+            "text": "#f1f7ee",
+            "subtext": "#a9bda9",
+            "accent": "#8bd450",
+            "accentHover": "#a5e172",
+            "onAccent": "#0d1610"
+        },
+        "font": "Trebuchet MS",
+        "background": "linear-gradient(150deg, #0d1610, #1f4d33 70%, #4b6b2f)",
+        "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
+        "shade": 0.0,
+        "blur": 0
+    },
+    "sunset": {
+        "label": "Warm orange and plum",
+        "colors": {
+            "main": "#1b0f18",
+            "elevated": "#2b1a27",
+            "highlight": "#3d2638",
+            "text": "#fff3ec",
+            "subtext": "#d1b0b4",
+            "accent": "#ff9259",
+            "accentHover": "#ffab7e",
+            "onAccent": "#1b0f18"
+        },
+        "font": "Trebuchet MS",
+        "background": "linear-gradient(150deg, #1b0f18, #6b2348 60%, #b3492f)",
+        "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
+        "shade": 0.0,
+        "blur": 0
+    },
+    "rose": {
+        "label": "Soft pink",
+        "colors": {
+            "main": "#1a1016",
+            "elevated": "#291a24",
+            "highlight": "#3b2734",
+            "text": "#fff0f6",
+            "subtext": "#cfacbd",
+            "accent": "#ff8fb8",
+            "accentHover": "#ffadcb",
+            "onAccent": "#1a1016"
+        },
+        "font": "Segoe UI",
+        "background": "linear-gradient(140deg, #1a1016, #5a2a47 65%, #8a4a6b)",
+        "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
+        "shade": 0.0,
+        "blur": 0
+    },
+    "mono": {
+        "label": "Black, white and gray",
+        "colors": {
+            "main": "#0a0a0a",
+            "elevated": "#1a1a1a",
+            "highlight": "#2b2b2b",
+            "text": "#ffffff",
+            "subtext": "#b0b0b0",
+            "accent": "#ffffff",
+            "accentHover": "#dcdcdc",
+            "onAccent": "#000000"
+        },
+        "font": "Bahnschrift",
+        "background": "linear-gradient(180deg, #0a0a0a, #2e2e2e)",
+        "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
+        "shade": 0.0,
+        "blur": 0
+    }
+}

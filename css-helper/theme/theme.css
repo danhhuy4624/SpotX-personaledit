@@ -1,0 +1,160 @@
+/* Values come from js-helper/themeEditor.js, which sets the --spotx-* variables */
+
+/* Spotify color tokens */
+:root,
+.encore-dark-theme,
+.encore-dark-theme .encore-base-set {
+    --background-base: var(--spotx-main) !important;
+    --background-highlight: var(--spotx-highlight) !important;
+    --background-press: var(--spotx-main) !important;
+    --background-elevated-base: var(--spotx-elevated) !important;
+    --background-elevated-highlight: var(--spotx-highlight) !important;
+    --background-elevated-press: var(--spotx-main) !important;
+    --text-base: var(--spotx-text) !important;
+    --text-subdued: var(--spotx-subtext) !important;
+    --text-bright-accent: var(--spotx-accent) !important;
+    --essential-base: var(--spotx-text) !important;
+    --essential-subdued: var(--spotx-subtext) !important;
+    --essential-bright-accent: var(--spotx-accent) !important;
+    --decorative-base: var(--spotx-text) !important;
+}
+
+/* play button and other accent surfaces */
+.encore-dark-theme .encore-bright-accent-set {
+    --background-base: var(--spotx-accent) !important;
+    --background-highlight: var(--spotx-accentHover) !important;
+    --background-press: var(--spotx-accent) !important;
+    --text-base: var(--spotx-onAccent) !important;
+    --essential-base: var(--spotx-onAccent) !important;
+}
+
+/* font */
+:root,
+.encore-dark-theme {
+    --encore-title-font-stack: var(--spotx-font) !important;
+    --encore-body-font-stack: var(--spotx-font) !important;
+    --encore-variable-font-stack: var(--spotx-font) !important;
+    --font-family: var(--spotx-font) !important;
+}
+
+body,
+button,
+input,
+textarea,
+[data-encore-id] {
+    font-family: var(--spotx-font) !important;
+}
+
+/* background underneath the app, themeEditor.js adds #spotx-theme-background and marks the layout with data-spotx */
+html {
+    background: var(--spotx-main) !important;
+}
+
+body {
+    background: transparent !important;
+}
+
+#spotx-theme-background {
+    position: fixed;
+    inset: calc(-1 * var(--spotx-blur));
+    z-index: -1;
+    pointer-events: none;
+    background-image: linear-gradient(var(--spotx-shade), var(--spotx-shade)), var(--spotx-background);
+    background-size: cover;
+    background-position: center;
+    filter: blur(var(--spotx-blur));
+}
+
+/* wrappers around the whole app */
+[data-spotx="shell"],
+[data-spotx="shell"]::before,
+[data-spotx="shell"]::after {
+    background: transparent !important;
+}
+
+[data-spotx="panel"] {
+    background-color: var(--spotx-panel) !important;
+}
+
+[data-spotx="bar"] {
+    background: var(--spotx-bar) !important;
+}
+
+/* large layers inside a panel or the player bar, so its color is not painted twice */
+[data-spotx="clear"] {
+    background-color: transparent !important;
+}
+
+/* color that Spotify takes from the cover on artist, album and playlist pages */
+[data-spotx="tint"],
+[data-spotx="tint"]::before,
+[data-spotx="tint"]::after {
+    background: none !important;
+}
+
+/* artist banner, it stays in place behind the page and fades out while scrolling */
+[data-spotx="banner"] {
+    background-color: transparent !important;
+    opacity: var(--spotx-fade) !important;
+}
+
+/* gray cards that do not use the color tokens, such as About on artist pages */
+[data-spotx="card"] {
+    background-color: var(--spotx-card) !important;
+}
+
+/* lyrics, :is(#id) outranks the class names in css-helper/lyrics-color */
+:is(#spotx-rank, [data-testid="lyrics-npv-section"], [data-spotx="lyrics"]) {
+    background: var(--spotx-lyrics) !important;
+}
+
+:is(#spotx-rank, [data-testid="lyrics-npv-section"]) [data-spotx="lyrics"] {
+    background: transparent !important;
+}
+
+:is(#spotx-rank, [data-testid="lyrics-npv-section"], [data-testid="lyrics-npv-section"] *, [data-spotx="lyrics"], [data-spotx="lyrics"] *) {
+    --lyrics-color-background: transparent !important;
+    --lyrics-color-active: var(--spotx-lyricsText) !important;
+    --lyrics-color-inactive: var(--spotx-lyricsDim) !important;
+    --lyrics-color-passed: var(--spotx-lyricsDim) !important;
+    --current: var(--spotx-lyricsText) !important;
+    --hover: var(--spotx-lyricsText) !important;
+    --next: var(--spotx-lyricsDim) !important;
+    --past: var(--spotx-lyricsDim) !important;
+    --musixmatch: var(--spotx-lyricsDim) !important;
+    --text-base: var(--spotx-lyricsText) !important;
+}
+
+/* full screen lyrics, the color belongs to the whole view and not to the part that scrolls */
+:is(#spotx-rank, [data-spotx-stage]) {
+    background: var(--spotx-lyrics) !important;
+}
+
+:is(#spotx-rank, [data-spotx-stage]) :is(#spotx-rank, [data-spotx="lyrics"], [data-testid="lyrics-npv-section"]) {
+    background: transparent !important;
+}
+
+/* panels behind the full screen lyrics */
+[data-spotx-hidden] {
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+/* the bar that stays at the top while scrolling, tracks pass underneath it */
+[data-spotx="header"]::before,
+[data-spotx="header"]::after {
+    background: none !important;
+}
+
+[data-spotx="header"] {
+    background: var(--spotx-surface) !important;
+    backdrop-filter: blur(16px);
+}
+
+/* cards, headers and lists inside the panels, menus and dialogs stay solid */
+[data-spotx="panel"],
+[data-spotx="panel"] .encore-base-set {
+    --background-base: var(--spotx-surface) !important;
+    --background-elevated-base: var(--spotx-card) !important;
+}
