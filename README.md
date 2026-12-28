@@ -62,7 +62,7 @@ or
 #### Run The following command in PowerShell:
 
 ```ps1
-iex "& { $(iwr -useb 'https://raw.githubusercontent.com/danhhuy4624/SpotX-personaledit/refs/heads/main/run.ps1') } -choose_path -choose_theme -new_theme"
+iex "& { $(iwr -useb 'https://raw.githubusercontent.com/danhhuy4624/SpotX-personaledit/refs/heads/main/run.ps1') } -choose_path -new_theme"
 ```
 
 </details>
@@ -170,55 +170,11 @@ You can specify various parameters for a more flexible installation, more [detai
 
 <h1 id="themes">Themes</h1>
 
-`Install_New_theme.bat` and `Install_Prem.bat` ask for a theme, a font and a background image. Themes are made for the new Spotify layout.
+Click the palette button next to your profile picture in Spotify, or press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd>. You can pick a theme and change the colors, font and background. Changes show right away and are kept when you restart Spotify.
 
-#### Change the theme inside Spotify
-
-Click the palette button next to your profile picture, or press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd>. You can pick a theme and change the colors, font and background. To see the background more clearly, lower the sliders under **Opacity over the background**. Changes show right away and are kept when you restart Spotify. **Reset** goes back to what was chosen during installation.
-
-The editor is added even if you install without a theme. Use `-theme_editor_off` to leave it out.
-
-#### Set the theme during installation
-
-| Parameter | What it does |
-| --- | --- |
-| `-choose_theme` | Asks for the theme, font and background |
-| `-theme ocean` | `spotify`, `midnight`, `ocean`, `forest`, `sunset`, `rose` or `mono` |
-| `-theme_font "Segoe UI"` | Name of an installed font, or path to a `.ttf`, `.otf`, `.woff` or `.woff2` file |
-| `-theme_background "C:\Pictures\sea.jpg"` | Path or link to a `.jpg`, `.png`, `.webp` or `.gif` image, up to 25 MB |
-| `-theme_file "C:\my-theme.json"` | Your own theme |
-
-Example:
-
-```ps1
-iex "& { $(iwr -useb 'https://raw.githubusercontent.com/danhhuy4624/SpotX-personaledit/refs/heads/main/run.ps1') } -new_theme -SpotifyPath 'D:\Spotify' -theme ocean -theme_background 'C:\Pictures\sea.jpg'"
-```
-
-For your own theme, copy one block from [themes.json](themes/themes.json) into a new file, without its name, and change the values:
-
-```json
-{
-    "colors": {
-        "main": "#06191d",
-        "elevated": "#0f2a30",
-        "highlight": "#193c44",
-        "text": "#e9fbfb",
-        "subtext": "#9cc3c6",
-        "accent": "#2dd4bf",
-        "accentHover": "#5ee3d2",
-        "onAccent": "#06191d"
-    },
-    "font": "Segoe UI",
-    "background": "C:\\Pictures\\sea.jpg",
-    "panelOpacity": 0.6,
-    "barOpacity": 0.8,
-    "cardOpacity": 0.7,
-    "shade": 0.35,
-    "blur": 0
-}
-```
-
-`panelOpacity`, `barOpacity` and `cardOpacity` set how solid the panels, the player bar, and the cards and lists are over the background. `shade` darkens the background (all from 0 to 1), and `blur` is in pixels.
+- To see the background more clearly, lower the sliders under **Opacity over the background**.
+- **Reset** goes back to Spotify's own look.
+- Install with `-theme_editor_off` to leave the editor out.
 
 <h1 id="uninstall">Uninstall</h1>
 

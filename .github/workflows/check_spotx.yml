@@ -131,10 +131,9 @@ jobs:
           $parameters.last_x86_full = if ($arch -eq 'x86') { $version } else { '0.0.0.0' }
         }
 
-        # x64 also covers a fresh install into a custom folder with a theme
+        # x64 also covers a fresh install into a custom folder with the theme editor
         if ($arch -eq 'x64') {
           $parameters.SpotifyPath = Join-Path $env:RUNNER_TEMP 'Custom Spotify'
-          $parameters.theme = 'ocean'
         }
 
         $spotxUrl = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/run.ps1"

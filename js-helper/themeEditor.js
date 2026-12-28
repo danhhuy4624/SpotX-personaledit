@@ -1,5 +1,5 @@
 // Applies the theme and adds an editor for it inside Spotify.
-// run.ps1 replaces the placeholder with { editor, presets, defaults }.
+// run.ps1 replaces the placeholder with { presets }.
 (() => {
     'use strict';
 
@@ -29,20 +29,20 @@
         };
     };
 
-    const installed = () => (config.defaults ? { on: true, preset: '', ...structuredCopy(config.defaults) } : { ...fromPreset('spotify'), on: false });
-    const structuredCopy = (value) => JSON.parse(JSON.stringify(value));
-    const installId = JSON.stringify(config.defaults || null);
+    // Spotify keeps its own look until something is changed
+    const initial = () => ({ ...fromPreset('spotify'), on: false });
 
     const load = () => {
-        const state = installed();
-        if (!config.editor) return state;
+        const state = initial();
         try {
             const saved = JSON.parse(localStorage.getItem(STORE));
-            // A different theme chosen in the installer wins over older in-app changes
-            if (!saved || (config.defaults && saved.installId !== installId)) return state;
+            if (!saved) return state;
             const merged = { ...state, ...saved, colors: { ...state.colors } };
             for (const key of Object.keys(COLORS)) {
                 if (saved.colors && isColor(saved.colors[key])) merged.colors[key] = saved.colors[key];
+            }
+            for (const key of ['fontFile', 'backgroundFile']) {
+                if (merged[key] !== 'saved') merged[key] = '';
             }
             return merged;
         } catch (e) {
@@ -54,7 +54,7 @@
 
     const save = () => {
         try {
-            localStorage.setItem(STORE, JSON.stringify({ ...state, installId }));
+            localStorage.setItem(STORE, JSON.stringify(state));
         } catch (e) {
             say('Your changes could not be saved.');
         }
@@ -73,8 +73,14 @@
             transaction.onabort = transaction.onerror = () => { open.result.close(); reject(transaction.error); };
         };
     });
-    const putFile = (key, file) => files('readwrite', (store) => store.put(file, key));
-    const getFile = (key) => files('readonly', (store) => store.get(key));
+    const putFile = async (key, file) => {
+        const value = { type: file.type, data: await file.arrayBuffer() };
+        return files('readwrite', (store) => store.put(value, key));
+    };
+    const getFile = async (key) => {
+        const value = await files('readonly', (store) => store.get(key));
+        return new Blob([value.data], { type: value.type });
+    };
 
     const loadImage = (url) => new Promise((resolve, reject) => {
         const image = new Image();
@@ -108,6 +114,63 @@
     const rgba = (hex, alpha) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.substr(i, 2), 16)).join(', ')}, ${alpha})`;
     const set = (name, value) => root.style.setProperty(`--spotx-${name}`, value);
 
+    // Spotify's class names change between versions, so the layout is found by size and position
+    const PROFILE = '[data-testid="user-widget-link"]';
+    const backdrop = document.createElement('div');
+    backdrop.id = 'spotx-theme-background';
+
+    const mark = (node, role) => { if (node.dataset.spotx !== role) node.dataset.spotx = role; };
+    const isPainted = (node) => {
+        const color = getComputedStyle(node).backgroundColor;
+        return color !== 'transparent' && !/^rgba\(.*, 0\)$/.test(color);
+    };
+
+    const layout = () => {
+        if (!state.on) { backdrop.remove(); return; }
+        if (!document.body) return;
+        if (!backdrop.isConnected) document.body.prepend(backdrop);
+
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        const fills = (rect) => rect.width >= width * 0.95 && rect.height >= height * 0.9;
+
+        // The app is the smallest full-window element around the profile button
+        let app = document.querySelector(PROFILE);
+        while (app && app !== document.body && !fills(app.getBoundingClientRect())) app = app.parentElement;
+        if (!app || app === document.body) app = document.querySelector('.Root__top-container');
+        if (!app) return;
+        for (let node = app; node && node !== document.body; node = node.parentElement) mark(node, 'shell');
+
+        const visit = (parent, inside, depth) => {
+            for (const node of parent.children) {
+                if (node.id === 'spotx-theme-button' || node.id === 'spotx-theme-panel') continue;
+                const rect = node.getBoundingClientRect();
+                let role = '';
+                if (inside) {
+                    const large = inside === 'bar'
+                        ? rect.width >= width * 0.5 && rect.height >= 40
+                        : rect.width >= 56 && rect.height >= height * 0.4;
+                    if (!large) continue;
+                    if (node.dataset.spotx === 'clear' || (isPainted(node) && !node.matches('img, video, canvas'))) role = 'clear';
+                } else if (rect.width >= width * 0.6 && rect.top >= height * 0.7 && rect.height >= 40) {
+                    role = 'bar';
+                } else if (rect.width < 56 || rect.height < height * 0.4) {
+                    continue;
+                } else if (fills(rect)) {
+                    // Something laid over the whole app, such as the full screen player, keeps its color
+                    if (['fixed', 'absolute'].includes(getComputedStyle(node).position)) continue;
+                    role = 'shell';
+                } else if (node.dataset.spotx === 'panel' || isPainted(node)) {
+                    role = 'panel';
+                }
+                if (role) mark(node, role);
+                else if (node.dataset.spotx) delete node.dataset.spotx;
+                if (depth < 16) visit(node, inside || (role === 'panel' || role === 'bar' ? role : ''), depth + 1);
+            }
+        };
+        visit(app, '', 0);
+    };
+
     let fontKey = '';
     let imageKey = '';
     let imageCss = '';
@@ -122,7 +185,7 @@
         const key = `${state.fontFile}#${fileVersion}`;
         if (key === fontKey) return;
         fontKey = key;
-        const source = state.fontFile === 'saved' ? await (await getFile('font')).arrayBuffer() : `url('${state.fontFile}')`;
+        const source = await (await getFile('font')).arrayBuffer();
         const face = await new FontFace(`SpotX Theme ${fileVersion}`, source, { weight: '100 900' }).load();
         if (fontKey !== key) return;
         document.fonts.add(face);
@@ -140,7 +203,7 @@
         const key = `${state.backgroundFile}#${fileVersion}`;
         if (key !== imageKey) {
             imageKey = key;
-            const url = state.backgroundFile === 'saved' ? await imageUrl(await getFile('background')) : state.backgroundFile;
+            const url = await imageUrl(await getFile('background'));
             if (imageKey !== key) return;
             imageCss = `url(${JSON.stringify(url)})`;
         }
@@ -155,6 +218,7 @@
         set('card', rgba(state.colors.elevated, clamp(state.cardOpacity, 1, 0.7)));
         set('surface', rgba(state.colors.main, clamp(state.cardOpacity, 1, 0.7)));
         set('shade', rgba(state.colors.main, clamp(state.shade, 1, 0)));
+        layout();
         set('blur', `${clamp(state.blur, 100, 0)}px`);
         applyFont().catch(() => { set('font', DEFAULT_FONT); say('The font file could not be used.'); });
         applyBackground().catch(() => { set('background', `linear-gradient(${state.colors.main}, ${state.colors.main})`); say('The background image could not be used.'); });
@@ -225,7 +289,7 @@
                 fileVersion += 1;
                 onPicked();
             } catch (e) {
-                say(e.message || 'The file could not be saved.');
+                say((e && e.message) || 'The file could not be saved.');
             }
         };
         input.click();
@@ -233,10 +297,13 @@
 
     const build = () => {
         let otherFont = false;
+        const hasImage = () => !!state.backgroundFile || /^https:/i.test(state.background);
+        // Another theme changes the colors but not a picture that the user added
+        const keptImage = () => (hasImage() ? { background: state.background, backgroundFile: state.backgroundFile, shade: state.shade, blur: state.blur } : {});
         const presetRow = el('div', { className: 'spotx-row' });
         for (const name of Object.keys(presets)) {
             const choice = el('button', { type: 'button', textContent: name[0].toUpperCase() + name.slice(1), title: presets[name].label });
-            choice.onclick = () => { say(''); otherFont = false; change(fromPreset(name)); };
+            choice.onclick = () => { say(''); otherFont = false; change({ ...fromPreset(name), ...keptImage() }); };
             updates.push(() => {
                 const active = state.on && state.preset === name;
                 choice.classList.toggle('spotx-on', active);
@@ -289,7 +356,6 @@
         });
 
         // Darken the first image so text stays readable, then keep what the user set
-        const hasImage = () => !!state.backgroundFile || /^https:/i.test(state.background);
         const withImage = (values) => ({ ...values, shade: hasImage() ? state.shade : state.shade || 0.35 });
         const imageFile = el('button', { type: 'button', textContent: 'Choose image' });
         imageFile.onclick = () => pickFile('image/png,image/jpeg,image/webp,image/gif', 'background', () => change(withImage({ backgroundFile: 'saved' })));
@@ -331,11 +397,11 @@
         off.onclick = () => { say(''); state = { ...state, on: !state.on }; apply(); save(); refresh(); };
         updates.push(() => { off.textContent = state.on ? 'Turn theme off' : 'Turn theme on'; });
         const reset = el('button', { type: 'button', textContent: 'Reset' });
-        reset.title = 'Go back to what was chosen during installation';
+        reset.title = "Go back to Spotify's own look";
         reset.onclick = () => {
             say('');
             otherFont = false;
-            state = installed();
+            state = initial();
             apply();
             try { localStorage.removeItem(STORE); } catch (e) { /* nothing saved */ }
             files('readwrite', (store) => store.clear()).catch(() => {});
@@ -376,17 +442,18 @@
 
     // Sits next to the profile button, or floats if this Spotify version has no such button
     const place = () => {
-        const profile = document.querySelector('[data-testid="user-widget-link"]');
-        const app = document.querySelector('.Root__top-container');
+        const profile = document.querySelector(PROFILE);
         if (profile && profile.parentElement) {
             if (button.nextElementSibling === profile) return;
             button.classList.remove('spotx-floating');
             profile.before(button);
-        } else if (app && !button.isConnected) {
+        } else if (!button.isConnected && Date.now() - started > 10000) {
             button.classList.add('spotx-floating');
             document.body.append(button);
         }
     };
+
+    const started = Date.now();
 
     const start = () => {
         document.head.append(el('style', { textContent: css }));
@@ -406,17 +473,20 @@
             }
         }, true);
 
+        let resizing = 0;
         let waiting = false;
         new MutationObserver(() => {
             if (waiting) return;
             waiting = true;
-            setTimeout(() => { waiting = false; place(); }, 300);
+            setTimeout(() => { waiting = false; place(); layout(); }, 300);
         }).observe(document.body, { childList: true, subtree: true });
+        window.addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(layout, 200); });
+        setTimeout(place, 10500);
         place();
+        layout();
     };
 
     apply();
-    if (!config.editor) return;
     if (document.body) start();
     else document.addEventListener('DOMContentLoaded', start);
 })();

@@ -1,7 +1,7 @@
 @echo off
 
 :: Line for changing spotx parameters, each parameter should be separated by a space
-set param=-choose_path -choose_theme -premium -new_theme -no_pause
+set param=-choose_path -premium -new_theme -no_pause
 
 set url='https://raw.githubusercontent.com/danhhuy4624/SpotX-personaledit/refs/heads/main/run.ps1'
 set url2='https://danhhuy4624.github.io/SpotX-personaledit/run.ps1'

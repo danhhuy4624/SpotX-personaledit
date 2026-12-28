@@ -45,18 +45,16 @@ textarea,
     font-family: var(--spotx-font) !important;
 }
 
-/* background underneath the panels */
+/* background underneath the app, themeEditor.js adds #spotx-theme-background and marks the layout with data-spotx */
+html {
+    background: var(--spotx-main) !important;
+}
+
 body {
-    background-color: var(--spotx-main) !important;
-}
-
-.Root__top-container {
     background: transparent !important;
-    isolation: isolate;
 }
 
-.Root__top-container::before {
-    content: "";
+#spotx-theme-background {
     position: fixed;
     inset: calc(-1 * var(--spotx-blur));
     z-index: -1;
@@ -67,32 +65,29 @@ body {
     filter: blur(var(--spotx-blur));
 }
 
-.Root__main-view,
-.Root__nav-bar,
-.Root__right-sidebar {
+/* wrappers around the whole app */
+[data-spotx="shell"],
+[data-spotx="shell"]::before,
+[data-spotx="shell"]::after {
+    background: transparent !important;
+}
+
+[data-spotx="panel"] {
     background-color: var(--spotx-panel) !important;
 }
 
-.Root__now-playing-bar {
+[data-spotx="bar"] {
     background-color: var(--spotx-bar) !important;
 }
 
-/* cards, headers and lists inside the panels, menus and dialogs stay solid */
-.Root__main-view,
-.Root__nav-bar,
-.Root__right-sidebar,
-.Root__main-view .encore-base-set,
-.Root__nav-bar .encore-base-set,
-.Root__right-sidebar .encore-base-set {
-    --background-base: var(--spotx-surface) !important;
-    --background-elevated-base: var(--spotx-card) !important;
+/* large layers inside a panel or the player bar, so its color is not painted twice */
+[data-spotx="clear"] {
+    background-color: transparent !important;
 }
 
-/* let the panel color above show through */
-.Root__nav-bar > *,
-.Root__nav-bar nav > *,
-.Root__right-sidebar > *,
-.Root__now-playing-bar > *,
-.Root__main-view .main-view-container {
-    background-color: transparent !important;
+/* cards, headers and lists inside the panels, menus and dialogs stay solid */
+[data-spotx="panel"],
+[data-spotx="panel"] .encore-base-set {
+    --background-base: var(--spotx-surface) !important;
+    --background-elevated-base: var(--spotx-card) !important;
 }
