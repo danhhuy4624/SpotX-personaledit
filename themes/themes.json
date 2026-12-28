@@ -14,6 +14,8 @@
         "font": "",
         "background": "",
         "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
         "shade": 0.0,
         "blur": 0
     },
@@ -32,6 +34,8 @@
         "font": "Segoe UI",
         "background": "linear-gradient(135deg, #0b1020, #1d2b64 60%, #3a2a6d)",
         "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
         "shade": 0.0,
         "blur": 0
     },
@@ -50,6 +54,8 @@
         "font": "Segoe UI",
         "background": "linear-gradient(160deg, #06191d, #0b4a5a 65%, #0f766e)",
         "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
         "shade": 0.0,
         "blur": 0
     },
@@ -68,6 +74,8 @@
         "font": "Trebuchet MS",
         "background": "linear-gradient(150deg, #0d1610, #1f4d33 70%, #4b6b2f)",
         "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
         "shade": 0.0,
         "blur": 0
     },
@@ -86,6 +94,8 @@
         "font": "Trebuchet MS",
         "background": "linear-gradient(150deg, #1b0f18, #6b2348 60%, #b3492f)",
         "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
         "shade": 0.0,
         "blur": 0
     },
@@ -104,6 +114,8 @@
         "font": "Segoe UI",
         "background": "linear-gradient(140deg, #1a1016, #5a2a47 65%, #8a4a6b)",
         "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
         "shade": 0.0,
         "blur": 0
     },
@@ -122,6 +134,8 @@
         "font": "Bahnschrift",
         "background": "linear-gradient(180deg, #0a0a0a, #2e2e2e)",
         "panelOpacity": 0.6,
+        "barOpacity": 0.8,
+        "cardOpacity": 0.7,
         "shade": 0.0,
         "blur": 0
     }

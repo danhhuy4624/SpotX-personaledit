@@ -2397,7 +2397,7 @@ function New-SpotifyTheme {
         if ($color -notmatch '^#[0-9a-fA-F]{6}$') { throw "Theme color '$key' must look like #1a2b3c" }
         $settings.colors[$key] = $color
     }
-    foreach ($limit in @(@('panelOpacity', 0.6, 1), @('shade', 0, 1), @('blur', 0, 100))) {
+    foreach ($limit in @(@('panelOpacity', 0.6, 1), @('barOpacity', 0.8, 1), @('cardOpacity', 0.7, 1), @('shade', 0, 1), @('blur', 0, 100))) {
         $name, $number, $maximum = $limit
         if ($null -ne $Definition.$name) { $number = $Definition.$name }
         $number = $number -as [double]

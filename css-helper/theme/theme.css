@@ -77,6 +77,17 @@ body {
     background-color: var(--spotx-bar) !important;
 }
 
+/* cards, headers and lists inside the panels, menus and dialogs stay solid */
+.Root__main-view,
+.Root__nav-bar,
+.Root__right-sidebar,
+.Root__main-view .encore-base-set,
+.Root__nav-bar .encore-base-set,
+.Root__right-sidebar .encore-base-set {
+    --background-base: var(--spotx-surface) !important;
+    --background-elevated-base: var(--spotx-card) !important;
+}
+
 /* let the panel color above show through */
 .Root__nav-bar > *,
 .Root__nav-bar nav > *,

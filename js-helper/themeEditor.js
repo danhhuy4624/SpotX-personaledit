@@ -25,7 +25,7 @@
         return {
             on: true, preset: name, colors: { ...preset.colors }, font: preset.font || '', fontFile: '',
             background: preset.background || '', backgroundFile: '',
-            panelOpacity: preset.panelOpacity, shade: preset.shade, blur: preset.blur
+            panelOpacity: preset.panelOpacity, barOpacity: preset.barOpacity, cardOpacity: preset.cardOpacity, shade: preset.shade, blur: preset.blur
         };
     };
 
@@ -150,9 +150,10 @@
     const apply = () => {
         if (sheet) sheet.disabled = !state.on;
         for (const key of Object.keys(COLORS)) set(key, state.colors[key]);
-        const opacity = clamp(state.panelOpacity, 1, 0.6);
-        set('panel', rgba(state.colors.main, opacity));
-        set('bar', rgba(state.colors.main, Math.min(1, opacity + 0.2)));
+        set('panel', rgba(state.colors.main, clamp(state.panelOpacity, 1, 0.6)));
+        set('bar', rgba(state.colors.main, clamp(state.barOpacity, 1, 0.8)));
+        set('card', rgba(state.colors.elevated, clamp(state.cardOpacity, 1, 0.7)));
+        set('surface', rgba(state.colors.main, clamp(state.cardOpacity, 1, 0.7)));
         set('shade', rgba(state.colors.main, clamp(state.shade, 1, 0)));
         set('blur', `${clamp(state.blur, 100, 0)}px`);
         applyFont().catch(() => { set('font', DEFAULT_FONT); say('The font file could not be used.'); });
@@ -186,7 +187,8 @@
 #spotx-theme-panel .spotx-hex { width: 84px; }
 #spotx-theme-panel .spotx-wide { width: 100%; margin-top: 4px; }
 #spotx-theme-panel input[type=color] { width: 32px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
-#spotx-theme-panel input[type=range] { width: 150px; accent-color: #fff; }
+#spotx-theme-panel .spotx-amount { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+#spotx-theme-panel input[type=range] { width: 130px; accent-color: #fff; }
 #spotx-theme-panel button { min-height: 32px; padding: 0 12px; border: 1px solid #7c7c7c; border-radius: 16px; background: transparent; color: #fff; font-size: 13px; cursor: pointer; }
 #spotx-theme-panel button:hover { border-color: #fff; }
 #spotx-theme-panel button.spotx-on { background: #fff; border-color: #fff; color: #000; }
@@ -286,7 +288,9 @@
             fontFile.classList.toggle('spotx-on', !!state.fontFile);
         });
 
-        const withImage = (values) => ({ ...values, shade: state.shade || 0.35 });
+        // Darken the first image so text stays readable, then keep what the user set
+        const hasImage = () => !!state.backgroundFile || /^https:/i.test(state.background);
+        const withImage = (values) => ({ ...values, shade: hasImage() ? state.shade : state.shade || 0.35 });
         const imageFile = el('button', { type: 'button', textContent: 'Choose image' });
         imageFile.onclick = () => pickFile('image/png,image/jpeg,image/webp,image/gif', 'background', () => change(withImage({ backgroundFile: 'saved' })));
         const noImage = el('button', { type: 'button', textContent: 'Plain color' });
@@ -312,9 +316,13 @@
 
         const slider = (text, key, max, step) => {
             const input = el('input', { type: 'range', min: 0, max, step });
+            const amount = el('span', { className: 'spotx-amount' });
             input.oninput = () => change({ [key]: Number(input.value) });
-            updates.push(() => { input.value = state[key]; });
-            return field(text, input);
+            updates.push(() => {
+                input.value = state[key];
+                amount.textContent = max === 1 ? `${Math.round(state[key] * 100)}%` : `${state[key]}px`;
+            });
+            return field(text, input, amount);
         };
 
         const close = el('button', { type: 'button', textContent: 'Close' });
@@ -343,7 +351,9 @@
                 el('h3', { textContent: 'Colors' }), ...colorFields,
                 el('h3', { textContent: 'Font' }), field('Font', fontSelect), fontName, el('div', { className: 'spotx-row' }, fontFile),
                 el('h3', { textContent: 'Background' }), el('div', { className: 'spotx-row' }, imageFile, noImage), link,
-                slider('Panel strength', 'panelOpacity', 1, 0.05), slider('Shade', 'shade', 1, 0.05), slider('Blur', 'blur', 40, 1)),
+                slider('Darken', 'shade', 1, 0.05), slider('Blur', 'blur', 40, 1),
+                el('h3', { textContent: 'Opacity over the background' }),
+                slider('Panels', 'panelOpacity', 1, 0.05), slider('Player bar', 'barOpacity', 1, 0.05), slider('Cards and lists', 'cardOpacity', 1, 0.05)),
             el('footer', {}, off, reset));
 
         // Typing here must not trigger Spotify's keyboard shortcuts

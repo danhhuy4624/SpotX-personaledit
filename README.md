@@ -174,7 +174,7 @@ You can specify various parameters for a more flexible installation, more [detai
 
 #### Change the theme inside Spotify
 
-Click the palette button next to your profile picture, or press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd>. You can pick a theme and change the colors, font and background. Changes show right away and are kept when you restart Spotify. **Reset** goes back to what was chosen during installation.
+Click the palette button next to your profile picture, or press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd>. You can pick a theme and change the colors, font and background. To see the background more clearly, lower the sliders under **Opacity over the background**. Changes show right away and are kept when you restart Spotify. **Reset** goes back to what was chosen during installation.
 
 The editor is added even if you install without a theme. Use `-theme_editor_off` to leave it out.
 
@@ -211,12 +211,14 @@ For your own theme, copy one block from [themes.json](themes/themes.json) into a
     "font": "Segoe UI",
     "background": "C:\\Pictures\\sea.jpg",
     "panelOpacity": 0.6,
+    "barOpacity": 0.8,
+    "cardOpacity": 0.7,
     "shade": 0.35,
     "blur": 0
 }
 ```
 
-`panelOpacity` sets how solid the panels over the background are, `shade` darkens the background (both from 0 to 1), and `blur` is in pixels.
+`panelOpacity`, `barOpacity` and `cardOpacity` set how solid the panels, the player bar, and the cards and lists are over the background. `shade` darkens the background (all from 0 to 1), and `blur` is in pixels.
 
 <h1 id="uninstall">Uninstall</h1>
 
