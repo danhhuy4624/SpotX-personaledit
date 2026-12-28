@@ -213,9 +213,60 @@
         }
     };
 
+    const isVisible = (node) => !node.checkVisibility || node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+
+    // Full screen lyrics lie over the normal panels, which would show through a see-through color
+    let stage = null;
+    const setStage = () => {
+        const covers = (rect) => rect.width >= window.innerWidth * 0.85 && rect.height >= window.innerHeight * 0.85;
+        const panels = [...document.querySelectorAll('[data-spotx="panel"], [data-spotx="bar"]')];
+        const profile = document.querySelector(PROFILE);
+        const lyrics = [...document.querySelectorAll(`[style*="--lyrics-color-background"], ${LYRICS}`)].find((node) => {
+            const rect = node.getBoundingClientRect();
+            return rect.width >= window.innerWidth * 0.85 && rect.height >= window.innerHeight * 0.5 && isVisible(node);
+        });
+
+        let found = null;
+        if (lyrics) {
+            mark(lyrics, 'lyrics');
+            for (let node = lyrics; node && node !== document.body; node = node.parentElement) {
+                if ((profile && node.contains(profile)) || panels.some((panel) => panel !== node && node.contains(panel))) break;
+                if (covers(node.getBoundingClientRect())) found = node;
+            }
+        }
+        if (stage && stage !== found) stage.removeAttribute('data-spotx-stage');
+        stage = found;
+        if (stage) stage.dataset.spotxStage = '';
+
+        const area = stage && stage.getBoundingClientRect();
+        const behind = !stage ? [] : panels.filter((panel) => {
+            if (panel.contains(stage) || stage.contains(panel)) return false;
+            const rect = panel.getBoundingClientRect();
+            const across = Math.min(rect.right, area.right) - Math.max(rect.left, area.left);
+            const down = Math.min(rect.bottom, area.bottom) - Math.max(rect.top, area.top);
+            return across > 0 && down > 0 && across * down > rect.width * rect.height * 0.5;
+        });
+        // The top bar is not a panel, it is the largest part around the profile button without any panel in it
+        if (stage && profile && !stage.contains(profile)) {
+            let bar = profile;
+            while (bar.parentElement !== document.body && ![stage, ...panels].some((node) => bar.parentElement.contains(node))) bar = bar.parentElement;
+            const rect = bar.getBoundingClientRect();
+            if (rect.height < window.innerHeight * 0.3) behind.push(bar);
+        }
+        for (const node of document.querySelectorAll('[data-spotx-hidden]')) {
+            if (!behind.includes(node)) node.removeAttribute('data-spotx-hidden');
+        }
+        for (const node of behind) node.dataset.spotxHidden = '';
+    };
+
     const layout = () => {
         if (!state.on) { backdrop.remove(); return; }
         if (!document.body) return;
+        findPanels();
+        setStage();
+    };
+
+    const findPanels = () => {
         if (!backdrop.isConnected) document.body.prepend(backdrop);
 
         const width = window.innerWidth;
@@ -577,15 +628,21 @@
 
         let resizing = 0;
         let waiting = false;
+        const schedule = () => {
+            if (waiting) return;
+            waiting = true;
+            setTimeout(() => { waiting = false; place(); layout(); }, 100);
+        };
         new MutationObserver((changes) => {
             if (waiting) return;
             // The cover color arrives later as an inline style, other style changes are progress bars and the like
-            const relevant = changes.some(({ type, target }) => type === 'childList' ||
-                (/background|--/.test(target.getAttribute('style')) && target.offsetWidth > window.innerWidth * 0.3));
-            if (!relevant) return;
-            waiting = true;
-            setTimeout(() => { waiting = false; place(); layout(); }, 100);
-        }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+            const relevant = changes.some(({ type, target, attributeName }) => type === 'childList' ||
+                ((attributeName === 'class' || /background|--/.test(target.getAttribute('style'))) && target.offsetWidth > window.innerWidth * 0.3));
+            if (relevant || stage) schedule();
+        }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+        for (const type of ['transitionend', 'animationend']) {
+            document.addEventListener(type, ({ target }) => { if (stage || target.offsetWidth > window.innerWidth * 0.3) schedule(); }, true);
+        }
         document.addEventListener('scroll', ({ target }) => {
             const page = target.nodeType === 1 && target.closest('[data-spotx="panel"]');
             if (!page || target.offsetWidth < window.innerWidth * 0.3 || target.scrollHeight <= target.clientHeight) return;

@@ -125,6 +125,22 @@ body {
     --text-base: var(--spotx-lyricsText) !important;
 }
 
+/* full screen lyrics, the color belongs to the whole view and not to the part that scrolls */
+:is(#spotx-rank, [data-spotx-stage]) {
+    background: var(--spotx-lyrics) !important;
+}
+
+:is(#spotx-rank, [data-spotx-stage]) :is(#spotx-rank, [data-spotx="lyrics"], [data-testid="lyrics-npv-section"]) {
+    background: transparent !important;
+}
+
+/* panels behind the full screen lyrics */
+[data-spotx-hidden] {
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
 /* the bar that stays at the top while scrolling, tracks pass underneath it */
 [data-spotx="header"] {
     background: var(--spotx-surface) !important;
