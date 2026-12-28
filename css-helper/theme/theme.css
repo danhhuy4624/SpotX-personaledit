@@ -1,39 +1,40 @@
-{{fontface}}
+/* Values come from js-helper/themeEditor.js, which sets the --spotx-* variables */
+
 /* Spotify color tokens */
 :root,
 .encore-dark-theme,
 .encore-dark-theme .encore-base-set {
-    --background-base: {{main}} !important;
-    --background-highlight: {{highlight}} !important;
-    --background-press: {{main}} !important;
-    --background-elevated-base: {{elevated}} !important;
-    --background-elevated-highlight: {{highlight}} !important;
-    --background-elevated-press: {{main}} !important;
-    --text-base: {{text}} !important;
-    --text-subdued: {{subtext}} !important;
-    --text-bright-accent: {{accent}} !important;
-    --essential-base: {{text}} !important;
-    --essential-subdued: {{subtext}} !important;
-    --essential-bright-accent: {{accent}} !important;
-    --decorative-base: {{text}} !important;
+    --background-base: var(--spotx-main) !important;
+    --background-highlight: var(--spotx-highlight) !important;
+    --background-press: var(--spotx-main) !important;
+    --background-elevated-base: var(--spotx-elevated) !important;
+    --background-elevated-highlight: var(--spotx-highlight) !important;
+    --background-elevated-press: var(--spotx-main) !important;
+    --text-base: var(--spotx-text) !important;
+    --text-subdued: var(--spotx-subtext) !important;
+    --text-bright-accent: var(--spotx-accent) !important;
+    --essential-base: var(--spotx-text) !important;
+    --essential-subdued: var(--spotx-subtext) !important;
+    --essential-bright-accent: var(--spotx-accent) !important;
+    --decorative-base: var(--spotx-text) !important;
 }
 
 /* play button and other accent surfaces */
 .encore-dark-theme .encore-bright-accent-set {
-    --background-base: {{accent}} !important;
-    --background-highlight: {{accenthover}} !important;
-    --background-press: {{accent}} !important;
-    --text-base: {{onaccent}} !important;
-    --essential-base: {{onaccent}} !important;
+    --background-base: var(--spotx-accent) !important;
+    --background-highlight: var(--spotx-accentHover) !important;
+    --background-press: var(--spotx-accent) !important;
+    --text-base: var(--spotx-onAccent) !important;
+    --essential-base: var(--spotx-onAccent) !important;
 }
 
 /* font */
 :root,
 .encore-dark-theme {
-    --encore-title-font-stack: {{font}} !important;
-    --encore-body-font-stack: {{font}} !important;
-    --encore-variable-font-stack: {{font}} !important;
-    --font-family: {{font}} !important;
+    --encore-title-font-stack: var(--spotx-font) !important;
+    --encore-body-font-stack: var(--spotx-font) !important;
+    --encore-variable-font-stack: var(--spotx-font) !important;
+    --font-family: var(--spotx-font) !important;
 }
 
 body,
@@ -41,12 +42,12 @@ button,
 input,
 textarea,
 [data-encore-id] {
-    font-family: {{font}} !important;
+    font-family: var(--spotx-font) !important;
 }
 
 /* background underneath the panels */
 body {
-    background-color: {{main}} !important;
+    background-color: var(--spotx-main) !important;
 }
 
 .Root__top-container {
@@ -57,23 +58,23 @@ body {
 .Root__top-container::before {
     content: "";
     position: fixed;
-    inset: -{{blur}};
+    inset: calc(-1 * var(--spotx-blur));
     z-index: -1;
     pointer-events: none;
-    background: linear-gradient({{shade}}, {{shade}}), {{background}};
+    background-image: linear-gradient(var(--spotx-shade), var(--spotx-shade)), var(--spotx-background);
     background-size: cover;
     background-position: center;
-    filter: blur({{blur}});
+    filter: blur(var(--spotx-blur));
 }
 
 .Root__main-view,
 .Root__nav-bar,
 .Root__right-sidebar {
-    background-color: {{panel}} !important;
+    background-color: var(--spotx-panel) !important;
 }
 
 .Root__now-playing-bar {
-    background-color: {{bar}} !important;
+    background-color: var(--spotx-bar) !important;
 }
 
 /* let the panel color above show through */

@@ -1,0 +1,412 @@
+// Applies the theme and adds an editor for it inside Spotify.
+// run.ps1 replaces the placeholder with { editor, presets, defaults }.
+(() => {
+    'use strict';
+
+    const config = '{{config}}';
+    const presets = config.presets;
+    const STORE = 'spotx-theme';
+    const DEFAULT_FONT = "SpotifyMixUI, CircularSp, 'Segoe UI', sans-serif";
+    const COLORS = {
+        main: 'Main', elevated: 'Cards and menus', highlight: 'Highlight', text: 'Text',
+        subtext: 'Secondary text', accent: 'Accent', accentHover: 'Accent on hover', onAccent: 'Text on accent'
+    };
+    const FONTS = ['Segoe UI', 'Arial', 'Bahnschrift', 'Calibri', 'Cambria', 'Comic Sans MS', 'Consolas', 'Georgia', 'Tahoma', 'Trebuchet MS', 'Verdana'];
+    const MAX_FILE = 25 * 1024 * 1024;
+    const isColor = (value) => /^#[0-9a-f]{6}$/i.test(value);
+    const isFont = (value) => /^[\p{L}\p{M}\p{N} ._-]+$/u.test(value);
+    const isGradient = (value) => /^(linear|radial|conic)-gradient\([#\w\s.,%()-]+\)$/.test(value);
+    const clamp = (value, max, fallback) => (Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : fallback);
+
+    // ---- settings ----
+
+    const fromPreset = (name) => {
+        const preset = presets[name];
+        return {
+            on: true, preset: name, colors: { ...preset.colors }, font: preset.font || '', fontFile: '',
+            background: preset.background || '', backgroundFile: '',
+            panelOpacity: preset.panelOpacity, shade: preset.shade, blur: preset.blur
+        };
+    };
+
+    const installed = () => (config.defaults ? { on: true, preset: '', ...structuredCopy(config.defaults) } : { ...fromPreset('spotify'), on: false });
+    const structuredCopy = (value) => JSON.parse(JSON.stringify(value));
+    const installId = JSON.stringify(config.defaults || null);
+
+    const load = () => {
+        const state = installed();
+        if (!config.editor) return state;
+        try {
+            const saved = JSON.parse(localStorage.getItem(STORE));
+            // A different theme chosen in the installer wins over older in-app changes
+            if (!saved || (config.defaults && saved.installId !== installId)) return state;
+            const merged = { ...state, ...saved, colors: { ...state.colors } };
+            for (const key of Object.keys(COLORS)) {
+                if (saved.colors && isColor(saved.colors[key])) merged.colors[key] = saved.colors[key];
+            }
+            return merged;
+        } catch (e) {
+            return state;
+        }
+    };
+
+    let state = load();
+
+    const save = () => {
+        try {
+            localStorage.setItem(STORE, JSON.stringify({ ...state, installId }));
+        } catch (e) {
+            say('Your changes could not be saved.');
+        }
+    };
+
+    // ---- files chosen in the editor are kept in IndexedDB ----
+
+    const files = (mode, action) => new Promise((resolve, reject) => {
+        const open = indexedDB.open(STORE, 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('files');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const transaction = open.result.transaction('files', mode);
+            const request = action(transaction.objectStore('files'));
+            transaction.oncomplete = () => { open.result.close(); resolve(request.result); };
+            transaction.onabort = transaction.onerror = () => { open.result.close(); reject(transaction.error); };
+        };
+    });
+    const putFile = (key, file) => files('readwrite', (store) => store.put(file, key));
+    const getFile = (key) => files('readonly', (store) => store.get(key));
+
+    const loadImage = (url) => new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(url);
+        image.onerror = () => reject(new Error('This image could not be loaded.'));
+        image.src = url;
+    });
+
+    const toDataUrl = (blob) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+    });
+
+    // Some Spotify versions may not allow blob: links
+    const imageUrl = async (blob) => {
+        const url = URL.createObjectURL(blob);
+        try {
+            return await loadImage(url);
+        } catch (e) {
+            URL.revokeObjectURL(url);
+            return loadImage(await toDataUrl(blob));
+        }
+    };
+
+    // ---- applying ----
+
+    const root = document.documentElement;
+    const sheet = document.querySelector('link[href$="spotx-helper/theme/theme.css"]');
+    const rgba = (hex, alpha) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.substr(i, 2), 16)).join(', ')}, ${alpha})`;
+    const set = (name, value) => root.style.setProperty(`--spotx-${name}`, value);
+
+    let fontKey = '';
+    let imageKey = '';
+    let imageCss = '';
+    let fileVersion = 0;
+
+    const applyFont = async () => {
+        if (!state.fontFile) {
+            fontKey = '';
+            set('font', state.font && isFont(state.font) ? `'${state.font}', 'Segoe UI', sans-serif` : DEFAULT_FONT);
+            return;
+        }
+        const key = `${state.fontFile}#${fileVersion}`;
+        if (key === fontKey) return;
+        fontKey = key;
+        const source = state.fontFile === 'saved' ? await (await getFile('font')).arrayBuffer() : `url('${state.fontFile}')`;
+        const face = await new FontFace(`SpotX Theme ${fileVersion}`, source, { weight: '100 900' }).load();
+        if (fontKey !== key) return;
+        document.fonts.add(face);
+        set('font', `'${face.family.replace(/["']/g, '')}', 'Segoe UI', sans-serif`);
+    };
+
+    const applyBackground = async () => {
+        const plain = `linear-gradient(${state.colors.main}, ${state.colors.main})`;
+        if (!state.backgroundFile) {
+            imageKey = '';
+            const link = /^https:\/\//i.test(state.background);
+            set('background', link ? `url(${JSON.stringify(state.background)})` : isGradient(state.background) ? state.background : plain);
+            return;
+        }
+        const key = `${state.backgroundFile}#${fileVersion}`;
+        if (key !== imageKey) {
+            imageKey = key;
+            const url = state.backgroundFile === 'saved' ? await imageUrl(await getFile('background')) : state.backgroundFile;
+            if (imageKey !== key) return;
+            imageCss = `url(${JSON.stringify(url)})`;
+        }
+        if (imageCss) set('background', imageCss);
+    };
+
+    const apply = () => {
+        if (sheet) sheet.disabled = !state.on;
+        for (const key of Object.keys(COLORS)) set(key, state.colors[key]);
+        const opacity = clamp(state.panelOpacity, 1, 0.6);
+        set('panel', rgba(state.colors.main, opacity));
+        set('bar', rgba(state.colors.main, Math.min(1, opacity + 0.2)));
+        set('shade', rgba(state.colors.main, clamp(state.shade, 1, 0)));
+        set('blur', `${clamp(state.blur, 100, 0)}px`);
+        applyFont().catch(() => { set('font', DEFAULT_FONT); say('The font file could not be used.'); });
+        applyBackground().catch(() => { set('background', `linear-gradient(${state.colors.main}, ${state.colors.main})`); say('The background image could not be used.'); });
+    };
+
+    const change = (values) => {
+        state = { ...state, on: true, ...values };
+        apply();
+        save();
+        refresh();
+    };
+
+    // ---- editor ----
+
+    const css = `
+#spotx-theme-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: 0 8px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #b3b3b3; cursor: pointer; -webkit-app-region: no-drag; }
+#spotx-theme-button:hover, #spotx-theme-button:focus-visible { color: #fff; background: rgba(255, 255, 255, .12); }
+#spotx-theme-button.spotx-floating { position: fixed; left: 12px; bottom: 100px; margin: 0; z-index: 9998; background: #2a2a2a; color: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+#spotx-theme-panel { position: fixed; top: 72px; right: 16px; bottom: 104px; width: 340px; max-width: calc(100vw - 32px); max-height: 640px; z-index: 9999; display: flex; flex-direction: column; overflow: hidden; border-radius: 8px; background: #1f1f1f; color: #fff; font-size: 14px; line-height: 1.4; box-shadow: 0 8px 32px rgba(0, 0, 0, .6); -webkit-app-region: no-drag; }
+#spotx-theme-panel[hidden] { display: none; }
+#spotx-theme-panel * { box-sizing: border-box; }
+#spotx-theme-panel header, #spotx-theme-panel footer { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
+#spotx-theme-panel header strong { flex: 1; font-size: 16px; }
+#spotx-theme-panel main { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 8px; }
+#spotx-theme-panel h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 700; color: #fff; }
+#spotx-theme-panel label { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; color: #d0d0d0; }
+#spotx-theme-panel label > span:last-child { display: flex; align-items: center; gap: 8px; }
+#spotx-theme-panel input[type=text], #spotx-theme-panel select { height: 32px; padding: 0 8px; border: 1px solid #7c7c7c; border-radius: 4px; background: #121212; color: #fff; font-size: 14px; }
+#spotx-theme-panel input[type=text]:invalid, #spotx-theme-panel .spotx-bad { border-color: #ff6b7a; }
+#spotx-theme-panel .spotx-hex { width: 84px; }
+#spotx-theme-panel .spotx-wide { width: 100%; margin-top: 4px; }
+#spotx-theme-panel input[type=color] { width: 32px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
+#spotx-theme-panel input[type=range] { width: 150px; accent-color: #fff; }
+#spotx-theme-panel button { min-height: 32px; padding: 0 12px; border: 1px solid #7c7c7c; border-radius: 16px; background: transparent; color: #fff; font-size: 13px; cursor: pointer; }
+#spotx-theme-panel button:hover { border-color: #fff; }
+#spotx-theme-panel button.spotx-on { background: #fff; border-color: #fff; color: #000; }
+#spotx-theme-panel :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#spotx-theme-panel .spotx-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#spotx-theme-panel [role=status] { padding: 0 16px; color: #ffb4a8; }
+#spotx-theme-panel [role=status]:empty { display: none; }`;
+
+    const el = (tag, props = {}, ...children) => {
+        const node = Object.assign(document.createElement(tag), props);
+        node.append(...children);
+        return node;
+    };
+    const field = (text, ...controls) => el('label', {}, el('span', { textContent: text }), el('span', {}, ...controls));
+
+    let panel = null;
+    let button = null;
+    let status = null;
+    const updates = [];
+    const say = (text) => { if (status) status.textContent = text; };
+    const refresh = () => { if (panel) updates.forEach((update) => update()); };
+
+    const pickFile = (accept, key, onPicked) => {
+        const input = el('input', { type: 'file', accept });
+        input.onchange = async () => {
+            const file = input.files[0];
+            if (!file) return;
+            say('');
+            try {
+                if (file.size > MAX_FILE) throw new Error('The file must be 25 MB or smaller.');
+                if (key === 'background') await imageUrl(file);
+                else await new FontFace('SpotX check', await file.arrayBuffer()).load().catch(() => { throw new Error('This is not a font file that Spotify can use.'); });
+                await putFile(key, file);
+                fileVersion += 1;
+                onPicked();
+            } catch (e) {
+                say(e.message || 'The file could not be saved.');
+            }
+        };
+        input.click();
+    };
+
+    const build = () => {
+        let otherFont = false;
+        const presetRow = el('div', { className: 'spotx-row' });
+        for (const name of Object.keys(presets)) {
+            const choice = el('button', { type: 'button', textContent: name[0].toUpperCase() + name.slice(1), title: presets[name].label });
+            choice.onclick = () => { say(''); otherFont = false; change(fromPreset(name)); };
+            updates.push(() => {
+                const active = state.on && state.preset === name;
+                choice.classList.toggle('spotx-on', active);
+                choice.setAttribute('aria-pressed', active);
+            });
+            presetRow.append(choice);
+        }
+
+        const colorFields = Object.entries(COLORS).map(([key, text]) => {
+            const picker = el('input', { type: 'color', ariaLabel: `${text} color` });
+            const hex = el('input', { type: 'text', className: 'spotx-hex', maxLength: 7, spellcheck: false, ariaLabel: `${text} color code` });
+            const update = (value) => change({ preset: '', colors: { ...state.colors, [key]: value } });
+            picker.oninput = () => update(picker.value);
+            hex.oninput = () => {
+                const value = hex.value.startsWith('#') ? hex.value : `#${hex.value}`;
+                hex.classList.toggle('spotx-bad', !isColor(value));
+                if (isColor(value)) update(value);
+            };
+            updates.push(() => {
+                picker.value = state.colors[key];
+                if (document.activeElement === hex) return;
+                hex.value = state.colors[key];
+                hex.classList.remove('spotx-bad');
+            });
+            return field(text, picker, hex);
+        });
+
+        const fontSelect = el('select', {}, el('option', { value: '', textContent: "Spotify's font" }),
+            ...FONTS.map((name) => el('option', { value: name, textContent: name })),
+            el('option', { value: '*', textContent: 'Other' }));
+        const fontName = el('input', { type: 'text', className: 'spotx-wide', placeholder: 'Name of an installed font', ariaLabel: 'Font name' });
+        const fontFile = el('button', { type: 'button', textContent: 'Choose font file' });
+        fontSelect.onchange = () => {
+            otherFont = fontSelect.value === '*';
+            if (otherFont) { refresh(); fontName.focus(); }
+            else change({ font: fontSelect.value, fontFile: '' });
+        };
+        fontName.oninput = () => {
+            const value = fontName.value.trim();
+            fontName.classList.toggle('spotx-bad', value !== '' && !isFont(value));
+            if (isFont(value)) change({ font: value, fontFile: '' });
+        };
+        fontFile.onclick = () => pickFile('.ttf,.otf,.woff,.woff2', 'font', () => { otherFont = false; change({ fontFile: 'saved' }); });
+        updates.push(() => {
+            const other = !state.fontFile && (otherFont || (state.font && !FONTS.includes(state.font)));
+            fontSelect.value = other ? '*' : state.font;
+            fontName.hidden = !other;
+            if (document.activeElement !== fontName) fontName.value = state.font;
+            fontFile.classList.toggle('spotx-on', !!state.fontFile);
+        });
+
+        const withImage = (values) => ({ ...values, shade: state.shade || 0.35 });
+        const imageFile = el('button', { type: 'button', textContent: 'Choose image' });
+        imageFile.onclick = () => pickFile('image/png,image/jpeg,image/webp,image/gif', 'background', () => change(withImage({ backgroundFile: 'saved' })));
+        const noImage = el('button', { type: 'button', textContent: 'Plain color' });
+        noImage.onclick = () => { say(''); link.value = ''; change({ background: '', backgroundFile: '' }); };
+        const link = el('input', { type: 'text', className: 'spotx-wide', placeholder: 'Or paste an image link and press Enter', ariaLabel: 'Image link' });
+        link.onchange = async () => {
+            const value = link.value.trim();
+            if (!value) return;
+            say('');
+            try {
+                if (!/^https:\/\//i.test(value)) throw new Error('The link must start with https://');
+                await loadImage(value);
+                change(withImage({ background: value, backgroundFile: '' }));
+            } catch (e) {
+                say(`${e.message} You can save the image and use Choose image.`);
+            }
+        };
+        updates.push(() => {
+            imageFile.classList.toggle('spotx-on', !!state.backgroundFile);
+            noImage.classList.toggle('spotx-on', !state.backgroundFile && !state.background);
+            if (document.activeElement !== link) link.value = /^https:/i.test(state.background) && !state.backgroundFile ? state.background : '';
+        });
+
+        const slider = (text, key, max, step) => {
+            const input = el('input', { type: 'range', min: 0, max, step });
+            input.oninput = () => change({ [key]: Number(input.value) });
+            updates.push(() => { input.value = state[key]; });
+            return field(text, input);
+        };
+
+        const close = el('button', { type: 'button', textContent: 'Close' });
+        close.onclick = () => toggle(false);
+        const off = el('button', { type: 'button' });
+        off.onclick = () => { say(''); state = { ...state, on: !state.on }; apply(); save(); refresh(); };
+        updates.push(() => { off.textContent = state.on ? 'Turn theme off' : 'Turn theme on'; });
+        const reset = el('button', { type: 'button', textContent: 'Reset' });
+        reset.title = 'Go back to what was chosen during installation';
+        reset.onclick = () => {
+            say('');
+            otherFont = false;
+            state = installed();
+            apply();
+            try { localStorage.removeItem(STORE); } catch (e) { /* nothing saved */ }
+            files('readwrite', (store) => store.clear()).catch(() => {});
+            refresh();
+        };
+
+        status = el('div', { role: 'status' });
+        panel = el('div', { id: 'spotx-theme-panel', role: 'dialog', ariaLabel: 'Theme', hidden: true },
+            el('header', {}, el('strong', { textContent: 'Theme' }), close),
+            status,
+            el('main', {},
+                presetRow,
+                el('h3', { textContent: 'Colors' }), ...colorFields,
+                el('h3', { textContent: 'Font' }), field('Font', fontSelect), fontName, el('div', { className: 'spotx-row' }, fontFile),
+                el('h3', { textContent: 'Background' }), el('div', { className: 'spotx-row' }, imageFile, noImage), link,
+                slider('Panel strength', 'panelOpacity', 1, 0.05), slider('Shade', 'shade', 1, 0.05), slider('Blur', 'blur', 40, 1)),
+            el('footer', {}, off, reset));
+
+        // Typing here must not trigger Spotify's keyboard shortcuts
+        for (const type of ['keydown', 'keyup', 'keypress']) {
+            panel.addEventListener(type, (event) => {
+                if (type === 'keydown' && event.key === 'Escape') toggle(false);
+                event.stopPropagation();
+            });
+        }
+        document.body.append(panel);
+        refresh();
+    };
+
+    const toggle = (show) => {
+        if (!panel) build();
+        panel.hidden = !(show === undefined ? panel.hidden : show);
+        if (panel.hidden) button.focus();
+        else panel.querySelector('button').focus();
+    };
+
+    // Sits next to the profile button, or floats if this Spotify version has no such button
+    const place = () => {
+        const profile = document.querySelector('[data-testid="user-widget-link"]');
+        const app = document.querySelector('.Root__top-container');
+        if (profile && profile.parentElement) {
+            if (button.nextElementSibling === profile) return;
+            button.classList.remove('spotx-floating');
+            profile.before(button);
+        } else if (app && !button.isConnected) {
+            button.classList.add('spotx-floating');
+            document.body.append(button);
+        }
+    };
+
+    const start = () => {
+        document.head.append(el('style', { textContent: css }));
+        button = el('button', { id: 'spotx-theme-button', type: 'button', title: 'Theme (Ctrl+Shift+Y)', ariaLabel: 'Theme' });
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        for (const [name, value] of Object.entries({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'currentColor', 'aria-hidden': true })) svg.setAttribute(name, value);
+        path.setAttribute('fill-rule', 'evenodd');
+        path.setAttribute('d', 'M8 .5a7.5 7.5 0 1 0 0 15c1.2 0 1.9-.9 1.9-1.9 0-.5-.2-.9-.5-1.2-.3-.3-.4-.6-.4-.9 0-.7.5-1.2 1.2-1.2h1.5A3.8 3.8 0 0 0 15.5 6.5C15.5 3 12.1.5 8 .5zM3.7 8.5a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm2.3-3.2a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm4 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm2.3 3.2a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4z');
+        svg.append(path);
+        button.append(svg);
+        button.onclick = () => toggle();
+        window.addEventListener('keydown', (event) => {
+            if (event.ctrlKey && event.shiftKey && !event.altKey && event.code === 'KeyY') {
+                event.preventDefault();
+                toggle();
+            }
+        }, true);
+
+        let waiting = false;
+        new MutationObserver(() => {
+            if (waiting) return;
+            waiting = true;
+            setTimeout(() => { waiting = false; place(); }, 300);
+        }).observe(document.body, { childList: true, subtree: true });
+        place();
+    };
+
+    apply();
+    if (!config.editor) return;
+    if (document.body) start();
+    else document.addEventListener('DOMContentLoaded', start);
+})();

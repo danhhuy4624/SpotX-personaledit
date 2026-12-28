@@ -38,7 +38,7 @@
 - **Hiding podcasts, episodes, and audiobooks** from the homepage (optional)
 - **Block Spotify automatic updates** (optional)
 - **[Install Spotify into any folder](#folder)**
-- **[Themes](#themes)** with your own colors, font and background
+- **[Themes](#themes)** with your own colors, font and background, which you can change inside Spotify
 - **Some native experimental features have been changed**
 - **Analytics sending has been disabled** 
 - **Advanced installation [parameters](https://github.com/SpotX-Official/SpotX/discussions/60)**
@@ -170,7 +170,15 @@ You can specify various parameters for a more flexible installation, more [detai
 
 <h1 id="themes">Themes</h1>
 
-`Install_New_theme.bat` and `Install_Prem.bat` ask for a theme, a font and a background image. Themes are made for the new Spotify layout. To change the theme later, run the installer again.
+`Install_New_theme.bat` and `Install_Prem.bat` ask for a theme, a font and a background image. Themes are made for the new Spotify layout.
+
+#### Change the theme inside Spotify
+
+Click the palette button next to your profile picture, or press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd>. You can pick a theme and change the colors, font and background. Changes show right away and are kept when you restart Spotify. **Reset** goes back to what was chosen during installation.
+
+The editor is added even if you install without a theme. Use `-theme_editor_off` to leave it out.
+
+#### Set the theme during installation
 
 | Parameter | What it does |
 | --- | --- |

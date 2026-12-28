@@ -150,6 +150,9 @@ param
     [Parameter(HelpMessage = 'Ask for the theme, font and background.')]
     [switch]$choose_theme,
 
+    [Parameter(HelpMessage = 'Do not add the theme editor to Spotify.')]
+    [switch]$theme_editor_off,
+
     [Parameter(HelpMessage = 'Accumulation of track listening history with Goofy.')]
     [string]$urlform_goofy = $null,
 
@@ -2331,25 +2334,17 @@ if ($ch -eq 'n') {
 $ch = $null
 
 function Get-ThemeFont {
-    # Returns the CSS font stack, plus the font file when a path was given
+    # Returns the font name, or the font file when a path was given
     param([string]$Font)
 
     $value = $Font.Trim().Trim('"', "'").Trim()
-    if (!$value) { return @{ Stack = "SpotifyMixUI, CircularSp, 'Segoe UI', sans-serif"; Face = ''; File = $null } }
-
     if ($value -match '\.(ttf|otf|woff2?)$') {
         $extension = $Matches[1].ToLowerInvariant()
         $file = Get-Item -LiteralPath ([Environment]::ExpandEnvironmentVariables($value)) -ErrorAction Stop
-        $name = "font.$extension"
-        return @{
-            Stack = "'SpotX Theme', 'Segoe UI', sans-serif"
-            Face  = "@font-face { font-family: 'SpotX Theme'; src: url('$name'); font-weight: 100 900; }"
-            File  = @{ Name = $name; Bytes = [IO.File]::ReadAllBytes($file.FullName) }
-        }
+        return @{ Name = ''; File = @{ Name = "font.$extension"; Bytes = [IO.File]::ReadAllBytes($file.FullName) } }
     }
-
-    if ($value -notmatch '^[\p{L}\p{M}\p{N} ._-]+$') { throw "This is not a font name or font file: $value" }
-    return @{ Stack = "'$value', 'Segoe UI', sans-serif"; Face = ''; File = $null }
+    if ($value -and $value -notmatch '^[\p{L}\p{M}\p{N} ._-]+$') { throw "This is not a font name or font file: $value" }
+    return @{ Name = $value; File = $null }
 }
 
 function Get-ThemeImage {
@@ -2393,59 +2388,44 @@ function Get-ThemeImage {
 }
 
 function New-SpotifyTheme {
-    # Builds the files that are added to xpui.spa
-    param([object]$Definition, [string]$Template, [string]$Font, [string]$Background)
+    # Checks a theme and returns the settings for themeEditor.js, plus the files it uses
+    param([object]$Definition, [string]$Font, [string]$Background)
 
-    $values = @{}
+    $settings = [ordered]@{ colors = [ordered]@{} }
     foreach ($key in 'main', 'elevated', 'highlight', 'text', 'subtext', 'accent', 'accentHover', 'onAccent') {
         $color = [string]$Definition.colors.$key
         if ($color -notmatch '^#[0-9a-fA-F]{6}$') { throw "Theme color '$key' must look like #1a2b3c" }
-        $values[$key.ToLowerInvariant()] = $color
+        $settings.colors[$key] = $color
     }
-
-    $numbers = @{}
     foreach ($limit in @(@('panelOpacity', 0.6, 1), @('shade', 0, 1), @('blur', 0, 100))) {
         $name, $number, $maximum = $limit
         if ($null -ne $Definition.$name) { $number = $Definition.$name }
         $number = $number -as [double]
         if ($null -eq $number -or $number -lt 0 -or $number -gt $maximum) { throw "Theme value '$name' must be from 0 to $maximum" }
-        $numbers[$name] = $number
+        $settings[$name] = $number
     }
 
-    $rgb = @(1, 3, 5 | ForEach-Object { [Convert]::ToInt32($values.main.Substring($_, 2), 16) }) -join ', '
-    $toRgba = { param([double]$Alpha) 'rgba({0}, {1})' -f $rgb, $Alpha.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) }
-
-    $fontInfo = Get-ThemeFont -Font $(if ($Font) { $Font } else { [string]$Definition.font })
-    $values.font = $fontInfo.Stack
-    $values.fontface = $fontInfo.Face
     $files = @()
-    if ($fontInfo.File) { $files += $fontInfo.File }
+    $fontInfo = Get-ThemeFont -Font $(if ($Font) { $Font } else { [string]$Definition.font })
+    $settings.font = $fontInfo.Name
+    $settings.fontFile = ''
+    if ($fontInfo.File) {
+        $files += $fontInfo.File
+        $settings.fontFile = "/spotx-helper/theme/$($fontInfo.File.Name)"
+    }
 
     $source = if ($Background) { $Background } else { [string]$Definition.background }
-    $shade = $numbers.shade
-    if (!$source) { $values.background = "linear-gradient($($values.main), $($values.main))" }
-    elseif ($source -match '^(linear|radial|conic)-gradient\([#\w\s.,%()-]+\)$') { $values.background = $source }
-    else {
+    $settings.background = ''
+    $settings.backgroundFile = ''
+    if ($source -match '^(linear|radial|conic)-gradient\([#\w\s.,%()-]+\)$') { $settings.background = $source }
+    elseif ($source) {
         $image = Get-ThemeImage -Source $source
         $files += $image
-        $values.background = "url('$($image.Name)')"
+        $settings.backgroundFile = "/spotx-helper/theme/$($image.Name)"
         # Keep text readable on bright pictures
-        if ($null -eq $Definition.shade -or $shade -eq 0) { $shade = 0.35 }
+        if ($settings.shade -eq 0) { $settings.shade = 0.35 }
     }
-
-    $values.panel = & $toRgba $numbers.panelOpacity
-    $values.bar = & $toRgba ([Math]::Min(1, $numbers.panelOpacity + 0.2))
-    $values.shade = & $toRgba $shade
-    $values.blur = $numbers.blur.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) + 'px'
-
-    $css = [regex]::Replace($Template, '\{\{(\w+)\}\}', {
-            param($match)
-            $key = $match.Groups[1].Value
-            if (!$values.ContainsKey($key)) { throw "Unknown theme placeholder: $key" }
-            $values[$key]
-        })
-    $files += @{ Name = 'theme.css'; Bytes = [Text.UTF8Encoding]::new($false).GetBytes($css) }
-    return , $files
+    return @{ Settings = $settings; Files = $files }
 }
 
 function Read-ThemeAnswer {
@@ -2465,11 +2445,18 @@ function Read-ThemeAnswer {
 }
 
 function Get-SelectedTheme {
-    if (!($theme -or $theme_file -or $theme_font -or $theme_background -or $choose_theme)) { return $null }
+    # Without a theme, only the editor is added and Spotify keeps its look
+    $wanted = $theme -or $theme_file -or $theme_font -or $theme_background -or $choose_theme
+    if (!$wanted -and $theme_editor_off) { return $null }
 
     $catalog = Get -Url (Get-Link -e '/themes/themes.json')
-    $template = Get -Url (Get-Link -e '/css-helper/theme/theme.css')
-    if ($catalog -isnot [PSCustomObject] -or $template -isnot [string]) { throw 'Themes could not be downloaded' }
+    $css = Get -Url (Get-Link -e '/css-helper/theme/theme.css')
+    $script = Get -Url (Get-Link -e '/js-helper/themeEditor.js')
+    if ($catalog -isnot [PSCustomObject] -or $css -isnot [string] -or $script -isnot [string]) {
+        if ($wanted) { throw 'Themes could not be downloaded' }
+        Write-Warning 'The theme editor could not be downloaded, skipping it'
+        return $null
+    }
     $names = @($catalog.PSObject.Properties.Name)
 
     $themeName = $theme
@@ -2491,31 +2478,47 @@ function Get-SelectedTheme {
         }
         while (!$valid)
         if ($answer -eq '0') {
-            if (!$font -and !$background) { return $null }
+            $wanted = [bool]($font -or $background)
+            if (!$wanted -and $theme_editor_off) { return $null }
         }
         else { $themeName = $names[[int]$answer - 1] }
 
-        if (!$font) {
+        if ($wanted -and !$font) {
             $font = Read-ThemeAnswer -Prompt "Font name or font file, or press Enter for the theme's font" -Check { param($a) Get-ThemeFont -Font $a }
         }
-        if (!$background) {
+        if ($wanted -and !$background) {
             $background = Read-ThemeAnswer -Prompt "Background image file or link, or press Enter for the theme's background" -Check { param($a) Get-ThemeImage -Source $a }
         }
     }
 
-    if ($theme_file) {
-        $file = Get-Item -LiteralPath ([Environment]::ExpandEnvironmentVariables($theme_file.Trim('"'))) -ErrorAction Stop
-        $definition = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
+    $selected = $null
+    if ($wanted) {
+        if ($theme_file) {
+            $file = Get-Item -LiteralPath ([Environment]::ExpandEnvironmentVariables($theme_file.Trim('"'))) -ErrorAction Stop
+            $definition = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
+        }
+        else {
+            if (!$themeName) { $themeName = 'spotify' }
+            if ($themeName -notin $names) { throw "Unknown theme '$themeName'. Available themes: $($names -join ', ')" }
+            $definition = $catalog.$themeName
+        }
+        $selected = New-SpotifyTheme -Definition $definition -Font $font -Background $background
     }
-    else {
-        if (!$themeName) { $themeName = 'spotify' }
-        if ($themeName -notin $names) { throw "Unknown theme '$themeName'. Available themes: $($names -join ', ')" }
-        $definition = $catalog.$themeName
+
+    $config = [ordered]@{
+        editor   = !$theme_editor_off
+        presets  = $catalog
+        defaults = $(if ($selected) { $selected.Settings } else { $null })
+    } | ConvertTo-Json -Depth 5 -Compress
+    if (!$script.Contains("'{{config}}'")) { throw 'themeEditor.js has no place for the settings' }
+    return @{
+        Css    = $css
+        Script = $script.Replace("'{{config}}'", $config)
+        Files  = $(if ($selected) { $selected.Files } else { @() })
     }
-    return , (New-SpotifyTheme -Definition $definition -Template $template -Font $font -Background $background)
 }
 
-try { $themeFiles = Get-SelectedTheme }
+try { $selectedTheme = Get-SelectedTheme }
 catch {
     Write-Warning ("Theme: {0}" -f $_.Exception.Message)
     Stop-Script
@@ -6178,11 +6181,12 @@ try {
 
         }
 
-        # Colors, font and background
-        if ($themeFiles) {
-            $themeCss = $themeFiles | Where-Object { $_.Name -eq 'theme.css' }
-            Add-ArchiveFiles -ArchivePath $xpui_spa_patch -Folder 'spotx-helper/theme' -Files $themeFiles
-            injection -p $xpui_spa_patch -f 'spotx-helper/theme' -n 'theme.css' -c ([Text.Encoding]::UTF8.GetString($themeCss.Bytes))
+        # Colors, font and background, with an editor inside Spotify
+        if ($selectedTheme) {
+            if ($selectedTheme.Files) {
+                Add-ArchiveFiles -ArchivePath $xpui_spa_patch -Folder 'spotx-helper/theme' -Files $selectedTheme.Files
+            }
+            injection -p $xpui_spa_patch -f 'spotx-helper/theme' -n @('theme.css', 'themeEditor.js') -c @($selectedTheme.Css, $selectedTheme.Script)
         }
         extract -counts 'one' -method 'zip' -name 'home-v2.js' -helper 'HomeV2-js'
         extract -counts 'one' -method 'zip' -name 'xpui-pip-mini-player.js' -helper 'Fixjs'
