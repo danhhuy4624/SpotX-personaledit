@@ -20,8 +20,14 @@ param
     [Alias("v")]
     [string]$version,
 
-    [Parameter(HelpMessage = 'Custom path to Spotify installation directory. Default is %APPDATA%\Spotify.')]
+    [Parameter(HelpMessage = 'Folder to install Spotify into, or to patch if Spotify is already there. Default is %APPDATA%\Spotify.')]
     [string]$SpotifyPath,
+
+    [Parameter(HelpMessage = 'Ask for the installation folder.')]
+    [switch]$choose_path,
+
+    [Parameter(HelpMessage = 'Branch, tag or commit of this repository to load resources from.')]
+    [string]$repo_ref = 'main',
 
     [Parameter(HelpMessage = 'Custom local path to patches.json')]
     [Alias('cp')]
@@ -128,6 +134,21 @@ param
             $validValues -like "*$wordToComplete*"
         })]
     [string]$lyrics_stat,
+
+    [Parameter(HelpMessage = 'Color theme from themes/themes.json.')]
+    [string]$theme,
+
+    [Parameter(HelpMessage = 'Path to your own theme .json file.')]
+    [string]$theme_file,
+
+    [Parameter(HelpMessage = 'Name of an installed font, or path to a .ttf, .otf, .woff or .woff2 file.')]
+    [string]$theme_font,
+
+    [Parameter(HelpMessage = 'Path or link to a .jpg, .png, .webp or .gif image shown underneath the app.')]
+    [string]$theme_background,
+
+    [Parameter(HelpMessage = 'Ask for the theme, font and background.')]
+    [switch]$choose_theme,
 
     [Parameter(HelpMessage = 'Accumulation of track listening history with Goofy.')]
     [string]$urlform_goofy = $null,
@@ -335,21 +356,6 @@ function Format-LanguageCode {
 $spotifyRoamingDirectory = Join-Path $env:APPDATA 'Spotify'
 $spotifyDirectory = $spotifyRoamingDirectory
 $spotifyDirectory2 = Join-Path $env:LOCALAPPDATA 'Spotify'
-
-# Использовать кастомный путь если указан параметр -SpotifyPath
-if ($SpotifyPath) {
-    $spotifyDirectory = $SpotifyPath
-}
-$spotifyExecutable = Join-Path $spotifyDirectory 'Spotify.exe'
-$spotifyUninstaller = Join-Path $spotifyDirectory 'uninstall.exe'
-$spotifyDll = Join-Path $spotifyDirectory 'Spotify.dll'
-$chrome_elf = Join-Path $spotifyDirectory 'chrome_elf.dll'
-$exe_bak = Join-Path $spotifyDirectory 'Spotify.bak'
-$dll_bak = Join-Path $spotifyDirectory 'Spotify.dll.bak'
-$chrome_elf_bak = Join-Path $spotifyDirectory 'chrome_elf.dll.bak'
-$spotifyUninstall = Join-Path ([System.IO.Path]::GetTempPath()) 'SpotifyUninstall.exe'
-$start_menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Spotify.lnk'
-$xpui_spa_patch = Join-Path (Join-Path $spotifyDirectory 'Apps') 'xpui.spa'
 
 $upgrade_client = $false
 $downgrading = $false
@@ -602,14 +608,15 @@ function Get-Link {
     param (
         [Alias("e")]
         [string]$endlink,
-        [string]$Owner = "SpotX-Official",
-        [string]$Repository = "SpotX"
+        [string]$Owner = "danhhuy4624",
+        [string]$Repository = "SpotX-personaledit",
+        [string]$Ref = $repo_ref
     )
 
     $pagesOwner = $Owner.ToLowerInvariant()
     switch ($mirror) {
         $true { return "https://$pagesOwner.github.io/$Repository" + $endlink }
-        default { return "https://raw.githubusercontent.com/$Owner/$Repository/main" + $endlink }
+        default { return "https://raw.githubusercontent.com/$Owner/$Repository/$Ref" + $endlink }
     }
 }
 
@@ -645,6 +652,89 @@ if ($old_lyrics) {
 "@
     Write-Host
 }
+
+function Resolve-SpotifyInstallPath {
+    # Returns a full path that is safe to install into, or throws with the reason
+    param([string]$Path)
+
+    $value = [Environment]::ExpandEnvironmentVariables($Path.Trim().Trim('"', "'").Trim())
+    if ($value -notmatch '^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/])') {
+        throw "Enter a full path with a drive letter, such as D:\Spotify"
+    }
+    if ($value.Substring(2) -match '[<>:"|?*\[\]`]') { throw "The path contains characters that cannot be used: $value" }
+
+    $fullPath = [IO.Path]::GetFullPath($value).TrimEnd('\')
+    if ($fullPath -match '^([A-Za-z]:|\\\\[^\\]+\\[^\\]+)$') {
+        throw "Choose a folder, not a whole drive, such as $fullPath\Spotify"
+    }
+    if ($fullPath -eq $spotifyRoamingDirectory) { return $fullPath }
+
+    # These folders are cleaned by Spotify, Windows or this script
+    foreach ($reserved in @($spotifyRoamingDirectory, $spotifyDirectory2, $env:SystemRoot)) {
+        if ($reserved -and "$fullPath\".StartsWith($reserved.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Spotify cannot be installed inside $reserved"
+        }
+    }
+
+    if ($fullPath -match '^[A-Za-z]:' -and !(Test-Path -LiteralPath "$($Matches[0])\")) { throw "Drive $($Matches[0]) was not found" }
+    if (Test-Path -LiteralPath $fullPath -PathType Leaf) { throw "This is a file, not a folder: $fullPath" }
+    $existed = Test-Path -LiteralPath $fullPath -PathType Container
+    if ($existed -and !(Test-Path -LiteralPath (Join-Path $fullPath 'Spotify.exe')) -and
+        (Get-ChildItem -LiteralPath $fullPath -Force -ErrorAction Stop | Select-Object -First 1)) {
+        throw "This folder already has other files in it. Choose an empty or new folder, such as $fullPath\Spotify"
+    }
+
+    # Spotify runs without administrator rights, so the folder must be writable without them
+    $probe = Join-Path $fullPath ('.spotx-' + [Guid]::NewGuid().ToString('N'))
+    try {
+        $null = [IO.Directory]::CreateDirectory($fullPath)
+        [IO.File]::WriteAllText($probe, '')
+        [IO.File]::Delete($probe)
+    }
+    catch { throw "Cannot write to ${fullPath}: $($_.Exception.GetBaseException().Message)" }
+    finally {
+        if (!$existed -and (Test-Path -LiteralPath $fullPath)) {
+            Remove-Item -LiteralPath $fullPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+    return $fullPath
+}
+
+function Read-SpotifyInstallPath {
+    $default = $spotifyRoamingDirectory
+    $registered = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Spotify' -ErrorAction SilentlyContinue).InstallLocation
+    if ($registered -and (Test-Path -LiteralPath (Join-Path $registered 'Spotify.exe'))) { $default = $registered }
+
+    Write-Host 'Where should Spotify be installed?'
+    while ($true) {
+        $answer = Read-Host -Prompt "Folder, or press Enter for $default"
+        Write-Host
+        if ([string]::IsNullOrWhiteSpace($answer)) { $answer = $default }
+        try { return Resolve-SpotifyInstallPath -Path $answer }
+        catch { Write-Host $_.Exception.Message -ForegroundColor Red }
+    }
+}
+
+if ($SpotifyPath) {
+    try { $spotifyDirectory = Resolve-SpotifyInstallPath -Path $SpotifyPath }
+    catch {
+        Write-Warning $_.Exception.Message
+        Stop-Script
+    }
+}
+elseif ($choose_path) { $spotifyDirectory = Read-SpotifyInstallPath }
+$customInstall = $spotifyDirectory -ne $spotifyRoamingDirectory
+
+$spotifyExecutable = Join-Path $spotifyDirectory 'Spotify.exe'
+$spotifyUninstaller = Join-Path $spotifyDirectory 'uninstall.exe'
+$spotifyDll = Join-Path $spotifyDirectory 'Spotify.dll'
+$chrome_elf = Join-Path $spotifyDirectory 'chrome_elf.dll'
+$exe_bak = Join-Path $spotifyDirectory 'Spotify.bak'
+$dll_bak = Join-Path $spotifyDirectory 'Spotify.dll.bak'
+$chrome_elf_bak = Join-Path $spotifyDirectory 'chrome_elf.dll.bak'
+$spotifyUninstall = Join-Path ([System.IO.Path]::GetTempPath()) 'SpotifyUninstall.exe'
+$start_menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Spotify.lnk'
+$xpui_spa_patch = Join-Path (Join-Path $spotifyDirectory 'Apps') 'xpui.spa'
 
 # Check version Windows
 $os = Get-CimInstance -ClassName "Win32_OperatingSystem" -ErrorAction SilentlyContinue
@@ -814,7 +904,7 @@ function Resolve-SpotifyInstallerVersionFromManifest {
 $spotifyDownloadBaseUrl = "https://loadspot.amd64fox1.workers.dev/download"
 $spotifyTemporaryDownloadBaseUrl = "https://loadspot.amd64fox1.workers.dev/temporary-download"
 $spotifyTemporaryDownloadVersion = "1.2.86.502.g8cd7fb22"
-$spotifyVersionsManifestUrl = Get-Link -e "/table/versions.json" -Owner "LoaderSpot" -Repository "table"
+$spotifyVersionsManifestUrl = Get-Link -e "/table/versions.json" -Owner "LoaderSpot" -Repository "table" -Ref "main"
 $systemArchitecture = Get-SystemArchitecture
 
 $match_v = "^(?<version>\d+\.\d+\.\d+(?:\.\d+(?:\.g[0-9a-f]+)?)?)(?:-\d+)?$"
@@ -2050,11 +2140,6 @@ if ($premium) {
 
 $spotifyInstalled = (Test-Path -LiteralPath $spotifyExecutable)
 
-if ($SpotifyPath -and -not $spotifyInstalled) {
-    Write-Warning "Spotify not found in custom path: $spotifyDirectory"
-    Stop-Script
-}
-
 if ($spotifyInstalled) {
 
     # Check version Spotify offline
@@ -2081,8 +2166,8 @@ if ($spotifyInstalled) {
         }
     }
 
-    # Old version Spotify (skip if custom path is used)
-    if ($oldversion -and -not $SpotifyPath) {
+    # Old version Spotify
+    if ($oldversion) {
         if (!($confirm_spoti_recomended_over) -and !($confirm_spoti_recomended_uninstall)) {
             do {
                 Write-Host (($lang).OldV2 -f $offline, $online)
@@ -2100,7 +2185,7 @@ if ($spotifyInstalled) {
         if ($ch -eq 'y') {
             $upgrade_client = $true
 
-            if (!($confirm_spoti_recomended_over) -and !($confirm_spoti_recomended_uninstall)) {
+            if (!($confirm_spoti_recomended_over) -and !($confirm_spoti_recomended_uninstall) -and !$customInstall) {
                 do {
                     $ch = Read-Host -Prompt (($lang).DelOrOver -f $offline)
                     Write-Host
@@ -2122,8 +2207,8 @@ if ($spotifyInstalled) {
         }
     }
 
-    # Unsupported version Spotify (skip if custom path is used)
-    if ($testversion -and -not $SpotifyPath) {
+    # Unsupported version Spotify
+    if ($testversion) {
         $autoVersionDowngradeUninstall = $versionIsSupported -and !$confirm_spoti_recomended_over -and !$confirm_spoti_recomended_uninstall
 
         if (!($confirm_spoti_recomended_over) -and !($confirm_spoti_recomended_uninstall) -and !$autoVersionDowngradeUninstall) {
@@ -2156,7 +2241,7 @@ if ($spotifyInstalled) {
             if ($ch -eq 'y') {
                 $upgrade_client = $true
                 $downgrading = $true
-                if (!($confirm_spoti_recomended_over) -and !($confirm_spoti_recomended_uninstall) -and !$autoVersionDowngradeUninstall) {
+                if (!($confirm_spoti_recomended_over) -and !($confirm_spoti_recomended_uninstall) -and !$autoVersionDowngradeUninstall -and !$customInstall) {
                     do {
                         $ch = Read-Host -Prompt (($lang).DelOrOver -f $offline)
                         Write-Host
@@ -2182,7 +2267,9 @@ if ($spotifyInstalled) {
         }
     }
 }
-$installSpotify = -not $SpotifyPath -and (-not $spotifyInstalled -or $upgrade_client)
+# Spotify's uninstaller is only used for the default folder, a custom folder is installed over
+if ($customInstall) { $uninstallSpotify = $false }
+$installSpotify = -not $spotifyInstalled -or $upgrade_client
 if ($installSpotify) { $offline = $online }
 
 $ch = $null
@@ -2242,6 +2329,219 @@ if ($ch -eq 'n') {
 }
 
 $ch = $null
+
+function Get-ThemeFont {
+    # Returns the CSS font stack, plus the font file when a path was given
+    param([string]$Font)
+
+    $value = $Font.Trim().Trim('"', "'").Trim()
+    if (!$value) { return @{ Stack = "SpotifyMixUI, CircularSp, 'Segoe UI', sans-serif"; Face = ''; File = $null } }
+
+    if ($value -match '\.(ttf|otf|woff2?)$') {
+        $extension = $Matches[1].ToLowerInvariant()
+        $file = Get-Item -LiteralPath ([Environment]::ExpandEnvironmentVariables($value)) -ErrorAction Stop
+        $name = "font.$extension"
+        return @{
+            Stack = "'SpotX Theme', 'Segoe UI', sans-serif"
+            Face  = "@font-face { font-family: 'SpotX Theme'; src: url('$name'); font-weight: 100 900; }"
+            File  = @{ Name = $name; Bytes = [IO.File]::ReadAllBytes($file.FullName) }
+        }
+    }
+
+    if ($value -notmatch '^[\p{L}\p{M}\p{N} ._-]+$') { throw "This is not a font name or font file: $value" }
+    return @{ Stack = "'$value', 'Segoe UI', sans-serif"; Face = ''; File = $null }
+}
+
+function Get-ThemeImage {
+    # Reads a local image or downloads it, and checks that it really is an image
+    param([string]$Source)
+
+    $value = $Source.Trim().Trim('"', "'").Trim()
+    if ($value -match '^https?://') {
+        $download = Join-Path ([IO.Path]::GetTempPath()) ('SpotX_Temp-' + [Guid]::NewGuid().ToString('N') + '.img')
+        $savedProgress = $ProgressPreference
+        try {
+            $ProgressPreference = 'SilentlyContinue'
+            Invoke-WebRequest -Uri $value -OutFile $download -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+            $bytes = [IO.File]::ReadAllBytes($download)
+        }
+        finally {
+            $ProgressPreference = $savedProgress
+            if (Test-Path -LiteralPath $download) { Remove-Item -LiteralPath $download -Force }
+        }
+    }
+    else {
+        $file = Get-Item -LiteralPath ([Environment]::ExpandEnvironmentVariables($value)) -ErrorAction Stop
+        if ($file.PSIsContainer) { throw "This is a folder, not an image: $value" }
+        if ($file.Length -gt 25MB) { throw 'The background image must be 25 MB or smaller' }
+        $bytes = [IO.File]::ReadAllBytes($file.FullName)
+    }
+    if ($bytes.Length -gt 25MB) { throw 'The background image must be 25 MB or smaller' }
+
+    $extension = $null
+    if ($bytes.Length -ge 12) {
+        $header = [BitConverter]::ToString($bytes, 0, 12)
+        $extension = switch -Regex ($header) {
+            '^FF-D8-FF' { 'jpg'; break }
+            '^89-50-4E-47' { 'png'; break }
+            '^47-49-46-38' { 'gif'; break }
+            '^52-49-46-46-..-..-..-..-57-45-42-50' { 'webp'; break }
+        }
+    }
+    if (!$extension) { throw 'The background must be a .jpg, .png, .webp or .gif image' }
+    return @{ Name = "background.$extension"; Bytes = $bytes }
+}
+
+function New-SpotifyTheme {
+    # Builds the files that are added to xpui.spa
+    param([object]$Definition, [string]$Template, [string]$Font, [string]$Background)
+
+    $values = @{}
+    foreach ($key in 'main', 'elevated', 'highlight', 'text', 'subtext', 'accent', 'accentHover', 'onAccent') {
+        $color = [string]$Definition.colors.$key
+        if ($color -notmatch '^#[0-9a-fA-F]{6}$') { throw "Theme color '$key' must look like #1a2b3c" }
+        $values[$key.ToLowerInvariant()] = $color
+    }
+
+    $numbers = @{}
+    foreach ($limit in @(@('panelOpacity', 0.6, 1), @('shade', 0, 1), @('blur', 0, 100))) {
+        $name, $number, $maximum = $limit
+        if ($null -ne $Definition.$name) { $number = $Definition.$name }
+        $number = $number -as [double]
+        if ($null -eq $number -or $number -lt 0 -or $number -gt $maximum) { throw "Theme value '$name' must be from 0 to $maximum" }
+        $numbers[$name] = $number
+    }
+
+    $rgb = @(1, 3, 5 | ForEach-Object { [Convert]::ToInt32($values.main.Substring($_, 2), 16) }) -join ', '
+    $toRgba = { param([double]$Alpha) 'rgba({0}, {1})' -f $rgb, $Alpha.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) }
+
+    $fontInfo = Get-ThemeFont -Font $(if ($Font) { $Font } else { [string]$Definition.font })
+    $values.font = $fontInfo.Stack
+    $values.fontface = $fontInfo.Face
+    $files = @()
+    if ($fontInfo.File) { $files += $fontInfo.File }
+
+    $source = if ($Background) { $Background } else { [string]$Definition.background }
+    $shade = $numbers.shade
+    if (!$source) { $values.background = "linear-gradient($($values.main), $($values.main))" }
+    elseif ($source -match '^(linear|radial|conic)-gradient\([#\w\s.,%()-]+\)$') { $values.background = $source }
+    else {
+        $image = Get-ThemeImage -Source $source
+        $files += $image
+        $values.background = "url('$($image.Name)')"
+        # Keep text readable on bright pictures
+        if ($null -eq $Definition.shade -or $shade -eq 0) { $shade = 0.35 }
+    }
+
+    $values.panel = & $toRgba $numbers.panelOpacity
+    $values.bar = & $toRgba ([Math]::Min(1, $numbers.panelOpacity + 0.2))
+    $values.shade = & $toRgba $shade
+    $values.blur = $numbers.blur.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) + 'px'
+
+    $css = [regex]::Replace($Template, '\{\{(\w+)\}\}', {
+            param($match)
+            $key = $match.Groups[1].Value
+            if (!$values.ContainsKey($key)) { throw "Unknown theme placeholder: $key" }
+            $values[$key]
+        })
+    $files += @{ Name = 'theme.css'; Bytes = [Text.UTF8Encoding]::new($false).GetBytes($css) }
+    return , $files
+}
+
+function Read-ThemeAnswer {
+    # Asks until the answer is accepted, Enter keeps the theme's own value
+    param([string]$Prompt, [scriptblock]$Check)
+
+    while ($true) {
+        $answer = Read-Host -Prompt $Prompt
+        Write-Host
+        if ([string]::IsNullOrWhiteSpace($answer)) { return '' }
+        try {
+            $null = & $Check $answer
+            return $answer
+        }
+        catch { Write-Host $_.Exception.Message -ForegroundColor Red }
+    }
+}
+
+function Get-SelectedTheme {
+    if (!($theme -or $theme_file -or $theme_font -or $theme_background -or $choose_theme)) { return $null }
+
+    $catalog = Get -Url (Get-Link -e '/themes/themes.json')
+    $template = Get -Url (Get-Link -e '/css-helper/theme/theme.css')
+    if ($catalog -isnot [PSCustomObject] -or $template -isnot [string]) { throw 'Themes could not be downloaded' }
+    $names = @($catalog.PSObject.Properties.Name)
+
+    $themeName = $theme
+    $font = $theme_font
+    $background = $theme_background
+
+    if ($choose_theme -and !$theme -and !$theme_file) {
+        Write-Host 'Choose a theme:'
+        Write-Host '  0. No theme'
+        for ($i = 0; $i -lt $names.Count; $i++) {
+            Write-Host ('  {0}. {1} ({2})' -f ($i + 1), $names[$i], $catalog.($names[$i]).label)
+        }
+        do {
+            $answer = (Read-Host -Prompt 'Number, or press Enter for no theme').Trim()
+            Write-Host
+            if (!$answer) { $answer = '0' }
+            $valid = $answer -match '^\d{1,3}$' -and [int]$answer -le $names.Count
+            if (!$valid) { incorrectValue }
+        }
+        while (!$valid)
+        if ($answer -eq '0') {
+            if (!$font -and !$background) { return $null }
+        }
+        else { $themeName = $names[[int]$answer - 1] }
+
+        if (!$font) {
+            $font = Read-ThemeAnswer -Prompt "Font name or font file, or press Enter for the theme's font" -Check { param($a) Get-ThemeFont -Font $a }
+        }
+        if (!$background) {
+            $background = Read-ThemeAnswer -Prompt "Background image file or link, or press Enter for the theme's background" -Check { param($a) Get-ThemeImage -Source $a }
+        }
+    }
+
+    if ($theme_file) {
+        $file = Get-Item -LiteralPath ([Environment]::ExpandEnvironmentVariables($theme_file.Trim('"'))) -ErrorAction Stop
+        $definition = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
+    }
+    else {
+        if (!$themeName) { $themeName = 'spotify' }
+        if ($themeName -notin $names) { throw "Unknown theme '$themeName'. Available themes: $($names -join ', ')" }
+        $definition = $catalog.$themeName
+    }
+    return , (New-SpotifyTheme -Definition $definition -Template $template -Font $font -Background $background)
+}
+
+try { $themeFiles = Get-SelectedTheme }
+catch {
+    Write-Warning ("Theme: {0}" -f $_.Exception.Message)
+    Stop-Script
+}
+
+function Add-ArchiveFiles {
+    param([string]$ArchivePath, [string]$Folder, [object[]]$Files)
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = $null
+    try {
+        $archive = [IO.Compression.ZipFile]::Open($ArchivePath, 'Update')
+        foreach ($file in $Files) {
+            $name = "$Folder/$($file.Name)"
+            $entry = $archive.GetEntry($name)
+            if ($null -ne $entry) { $entry.Delete() }
+            $stream = $archive.CreateEntry($name).Open()
+            try { $stream.Write($file.Bytes, 0, $file.Bytes.Length) }
+            finally { $stream.Dispose() }
+        }
+    }
+    catch { Stop-BrokenSpotifyFiles -Details "Error: $($_.Exception.Message)" }
+    finally {
+        if ($null -ne $archive) { $archive.Dispose() }
+    }
+}
 
 function Get-JsonValue {
     param (
@@ -5452,6 +5752,7 @@ function Register-SpotifyInstall {
         DisplayName = 'Spotify'
         DisplayVersion = $InstalledVersion.ToString()
         DisplayIcon = '"{0}",0' -f $executable
+        InstallLocation = $Directory
         Publisher = 'Spotify AB'
         UninstallString = $uninstallCommand
         URLInfoAbout = 'https://www.spotify.com'
@@ -5535,8 +5836,12 @@ try {
         $destination = [IO.Path]::GetFullPath($spotifyDirectory)
         $destinationPrefix = $destination.TrimEnd('\') + '\'
         if (Test-Path -LiteralPath $destination) {
+            # In a custom folder, only replace files that belong to Spotify
+            $clientNames = @(Get-ChildItem -LiteralPath $preparedClient -Force -ErrorAction Stop | Select-Object -ExpandProperty Name) +
+                @('Spotify.bak', 'Spotify.dll.bak', 'chrome_elf.dll.bak')
             foreach ($item in Get-ChildItem -LiteralPath $destination -Force -ErrorAction Stop) {
                 if ($item.Name -in @('Users', 'prefs')) { continue }
+                if ($customInstall -and $item.Name -notin $clientNames) { continue }
                 if (!$item.FullName.StartsWith($destinationPrefix, [StringComparison]::OrdinalIgnoreCase)) {
                     throw "Unexpected Spotify cleanup path: $($item.FullName)"
                 }
@@ -5551,7 +5856,11 @@ try {
             }
             if (!$uninstallSpotify -and $item.Name -in @('Users', 'prefs') -and
                 (Test-Path -LiteralPath (Join-Path $destination $item.Name))) { continue }
-            Move-Item -LiteralPath $item.FullName -Destination $destination -Force -ErrorAction Stop
+            if ($customInstall) {
+                # PowerShell 5.1 cannot move folders to another drive
+                Copy-Item -LiteralPath $item.FullName -Destination $destination -Recurse -Force -ErrorAction Stop
+            }
+            else { Move-Item -LiteralPath $item.FullName -Destination $destination -Force -ErrorAction Stop }
         }
         $offline = (Get-Item -LiteralPath $spotifyExecutable -ErrorAction Stop).VersionInfo.FileVersion
         $installStep = 'Register Spotify installation'
@@ -5868,6 +6177,13 @@ try {
             injection -p $xpui_spa_patch -f "spotx-helper/lyrics-color" -n @("rules.css", "colors.css") -c @($rulesContent, $colorsContent) -i "rules.css"
 
         }
+
+        # Colors, font and background
+        if ($themeFiles) {
+            $themeCss = $themeFiles | Where-Object { $_.Name -eq 'theme.css' }
+            Add-ArchiveFiles -ArchivePath $xpui_spa_patch -Folder 'spotx-helper/theme' -Files $themeFiles
+            injection -p $xpui_spa_patch -f 'spotx-helper/theme' -n 'theme.css' -c ([Text.Encoding]::UTF8.GetString($themeCss.Bytes))
+        }
         extract -counts 'one' -method 'zip' -name 'home-v2.js' -helper 'HomeV2-js'
         extract -counts 'one' -method 'zip' -name 'xpui-pip-mini-player.js' -helper 'Fixjs'
         extract -counts 'one' -method 'zip' -name 'xpui.js' -helper 'VariousofXpui-js'
@@ -5971,7 +6287,7 @@ try {
             $desktop_folder = DesktopFolder
             if (-not $desktop_folder) { throw 'Desktop folder was not found' }
             $target = Join-Path $desktop_folder 'Spotify.lnk'
-            if (!(Test-Path -LiteralPath $target -ErrorAction Stop)) {
+            if ($customInstall -or !(Test-Path -LiteralPath $target -ErrorAction Stop)) {
                 $WshShell = New-Object -ComObject WScript.Shell -ErrorAction Stop
                 $Shortcut = $WshShell.CreateShortcut($target)
                 $Shortcut.WorkingDirectory = $spotifyDirectory
@@ -5985,7 +6301,7 @@ try {
     }
 
     # Create shortcut in start menu
-    If (!(Test-Path $start_menu)) {
+    if ($customInstall -or !(Test-Path $start_menu)) {
         $source = $spotifyExecutable
         $target = $start_menu
         $WorkingDir = $spotifyDirectory
@@ -6038,7 +6354,9 @@ try {
 
     # Disable Startup client
     if ($DisableStartup) {
-        $prefsPath = Join-Path $spotifyDirectory 'prefs'
+        # Spotify keeps prefs in the roaming folder wherever it is installed
+        $prefsPath = Join-Path $spotifyRoamingDirectory 'prefs'
+        $null = New-Item -ItemType Directory -Path $spotifyRoamingDirectory -Force
         $keyPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
         $keyName = "Spotify"
 

@@ -15,6 +15,8 @@
   </div> 
 </h2>
 
+<p align="center">A personal edit of <a href="https://github.com/SpotX-Official/SpotX">SpotX</a> that adds a custom installation folder and themes. Please report problems with this edit here, not to the SpotX team.</p>
+
 <p align="center"> •
   <a href="#requirements">Requirements</a> •
   <a href="#features">Features</a> •
@@ -35,6 +37,8 @@
 - **Blocks all banner, video, and audio ads** in the client
 - **Hiding podcasts, episodes, and audiobooks** from the homepage (optional)
 - **Block Spotify automatic updates** (optional)
+- **[Install Spotify into any folder](#folder)**
+- **[Themes](#themes)** with your own colors, font and background
 - **Some native experimental features have been changed**
 - **Analytics sending has been disabled** 
 - **Advanced installation [parameters](https://github.com/SpotX-Official/SpotX/discussions/60)**
@@ -51,20 +55,14 @@
 
   <h4> </h4>
   
-#### Just download and run [Install_New_theme.bat](https://raw.githack.com/amd64fox/SpotX/main/Install_New_theme.bat)
+#### Just download and run [Install_New_theme.bat](https://raw.githack.com/danhhuy4624/SpotX-personaledit/main/Install_New_theme.bat)
 
 or
 
 #### Run The following command in PowerShell:
 
 ```ps1
-iex "& { $(iwr -useb 'https://raw.githubusercontent.com/SpotX-Official/SpotX/refs/heads/main/run.ps1') } -new_theme"
-```
-
-#### mirror
-
-```ps1
-iex "& { $(iwr -useb 'https://spotx-official.github.io/SpotX/run.ps1') } -m -new_theme"
+iex "& { $(iwr -useb 'https://raw.githubusercontent.com/danhhuy4624/SpotX-personaledit/refs/heads/main/run.ps1') } -choose_path -choose_theme -new_theme"
 ```
 
 </details>
@@ -81,20 +79,14 @@ iex "& { $(iwr -useb 'https://spotx-official.github.io/SpotX/run.ps1') } -m -new
 
   <h4> </h4>
   
-#### Just download and run [Install_Old_theme.bat](https://raw.githack.com/amd64fox/SpotX/main/Install_Old_theme.bat)
+#### Just download and run [Install_Old_theme.bat](https://raw.githack.com/danhhuy4624/SpotX-personaledit/main/Install_Old_theme.bat)
 
 or
 
 #### Run The following command in PowerShell:
 
 ```ps1
-iex "& { $(iwr -useb 'https://raw.githubusercontent.com/SpotX-Official/SpotX/refs/heads/main/run.ps1') } -v 1.2.13.661.ga588f749 -confirm_spoti_recomended_over -block_update_on"
-```
-
-#### mirror
-
-```ps1
-iex "& { $(iwr -useb 'https://spotx-official.github.io/SpotX/run.ps1') } -m -v 1.2.13.661.ga588f749 -confirm_spoti_recomended_over -block_update_on"
+iex "& { $(iwr -useb 'https://raw.githubusercontent.com/danhhuy4624/SpotX-personaledit/refs/heads/main/run.ps1') } -v 1.2.13.661.ga588f749 -confirm_spoti_recomended_over -block_update_on"
 ```
 
 </details>
@@ -116,20 +108,14 @@ iex "& { $(iwr -useb 'https://spotx-official.github.io/SpotX/run.ps1') } -m -v 1
   
 <h4> </h4>
 
-#### Just download and run [Install_Auto.bat](https://raw.githack.com/amd64fox/SpotX/main/scripts/Install_Auto.bat)
+#### Just download and run [Install_Auto.bat](https://raw.githack.com/danhhuy4624/SpotX-personaledit/main/scripts/Install_Auto.bat)
 
 or
 
 #### Run The following command in PowerShell:
 
 ```ps1
-iex "& { $(iwr -useb 'https://raw.githubusercontent.com/SpotX-Official/SpotX/refs/heads/main/run.ps1') } -confirm_uninstall_ms_spoti -confirm_spoti_recomended_over -podcasts_off -block_update_on -start_spoti -new_theme -adsections_off -lyrics_stat spotify"
-```
-
-#### mirror
-
-```ps1
-iex "& { $(iwr -useb 'https://spotx-official.github.io/SpotX/run.ps1') } -m -confirm_uninstall_ms_spoti -confirm_spoti_recomended_over -podcasts_off -block_update_on -start_spoti -new_theme -adsections_off -lyrics_stat spotify"
+iex "& { $(iwr -useb 'https://raw.githubusercontent.com/danhhuy4624/SpotX-personaledit/refs/heads/main/run.ps1') } -confirm_uninstall_ms_spoti -confirm_spoti_recomended_over -podcasts_off -block_update_on -start_spoti -new_theme -adsections_off -lyrics_stat spotify"
 ```
 
 </details>
@@ -148,20 +134,14 @@ iex "& { $(iwr -useb 'https://spotx-official.github.io/SpotX/run.ps1') } -m -con
 
   <h4> </h4>
   
-#### Just download and run [Install_Prem.bat](https://raw.githack.com/amd64fox/SpotX/main/scripts/Install_Prem.bat)
+#### Just download and run [Install_Prem.bat](https://raw.githack.com/danhhuy4624/SpotX-personaledit/main/scripts/Install_Prem.bat)
 
 or
 
 #### Run The following command in PowerShell:
 
 ```ps1
-iex "& { $(iwr -useb 'https://raw.githubusercontent.com/SpotX-Official/SpotX/refs/heads/main/run.ps1') } -premium -new_theme"
-```
-
-#### mirror
-
-```ps1
-iex "& { $(iwr -useb 'https://spotx-official.github.io/SpotX/run.ps1') } -m -premium -new_theme"
+iex "& { $(iwr -useb 'https://raw.githubusercontent.com/danhhuy4624/SpotX-personaledit/refs/heads/main/run.ps1') } -premium -new_theme"
 ```
 
 </details>
@@ -175,9 +155,65 @@ You can specify various parameters for a more flexible installation, more [detai
 
 </details>
 
+<h1 id="folder">Installation folder</h1>
+
+`Install_New_theme.bat`, `Install_Old_theme.bat` and `Install_Prem.bat` ask where to install Spotify. Press Enter to keep the default folder, `%APPDATA%\Spotify`.
+
+| Parameter | What it does |
+| --- | --- |
+| `-choose_path` | Asks for the folder during installation |
+| `-SpotifyPath "D:\Spotify"` | Uses this folder without asking. Spotify is installed if it is not there yet, and patched if it is |
+
+- Use a new or empty folder that you can write to without administrator rights.
+- An existing Spotify in another folder is left as it is. The shortcuts will open the new one.
+- Your Spotify settings and cache stay in `%APPDATA%\Spotify` and `%LOCALAPPDATA%\Spotify`.
+
+<h1 id="themes">Themes</h1>
+
+`Install_New_theme.bat` and `Install_Prem.bat` ask for a theme, a font and a background image. Themes are made for the new Spotify layout. To change the theme later, run the installer again.
+
+| Parameter | What it does |
+| --- | --- |
+| `-choose_theme` | Asks for the theme, font and background |
+| `-theme ocean` | `spotify`, `midnight`, `ocean`, `forest`, `sunset`, `rose` or `mono` |
+| `-theme_font "Segoe UI"` | Name of an installed font, or path to a `.ttf`, `.otf`, `.woff` or `.woff2` file |
+| `-theme_background "C:\Pictures\sea.jpg"` | Path or link to a `.jpg`, `.png`, `.webp` or `.gif` image, up to 25 MB |
+| `-theme_file "C:\my-theme.json"` | Your own theme |
+
+Example:
+
+```ps1
+iex "& { $(iwr -useb 'https://raw.githubusercontent.com/danhhuy4624/SpotX-personaledit/refs/heads/main/run.ps1') } -new_theme -SpotifyPath 'D:\Spotify' -theme ocean -theme_background 'C:\Pictures\sea.jpg'"
+```
+
+For your own theme, copy one block from [themes.json](themes/themes.json) into a new file, without its name, and change the values:
+
+```json
+{
+    "colors": {
+        "main": "#06191d",
+        "elevated": "#0f2a30",
+        "highlight": "#193c44",
+        "text": "#e9fbfb",
+        "subtext": "#9cc3c6",
+        "accent": "#2dd4bf",
+        "accentHover": "#5ee3d2",
+        "onAccent": "#06191d"
+    },
+    "font": "Segoe UI",
+    "background": "C:\\Pictures\\sea.jpg",
+    "panelOpacity": 0.6,
+    "shade": 0.35,
+    "blur": 0
+}
+```
+
+`panelOpacity` sets how solid the panels over the background are, `shade` darkens the background (both from 0 to 1), and `blur` is in pixels.
+
 <h1 id="uninstall">Uninstall</h1>
 
-- Just run [Uninstall.bat](https://raw.githack.com/amd64fox/SpotX/main/Uninstall.bat)
+- Just run [Uninstall.bat](https://raw.githack.com/danhhuy4624/SpotX-personaledit/main/Uninstall.bat)
+  - It removes the patch from the folder this installer used last. For another folder, run `Uninstall.bat "D:\Spotify"`
 
 or
 

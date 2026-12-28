@@ -1,0 +1,86 @@
+{{fontface}}
+/* Spotify color tokens */
+:root,
+.encore-dark-theme,
+.encore-dark-theme .encore-base-set {
+    --background-base: {{main}} !important;
+    --background-highlight: {{highlight}} !important;
+    --background-press: {{main}} !important;
+    --background-elevated-base: {{elevated}} !important;
+    --background-elevated-highlight: {{highlight}} !important;
+    --background-elevated-press: {{main}} !important;
+    --text-base: {{text}} !important;
+    --text-subdued: {{subtext}} !important;
+    --text-bright-accent: {{accent}} !important;
+    --essential-base: {{text}} !important;
+    --essential-subdued: {{subtext}} !important;
+    --essential-bright-accent: {{accent}} !important;
+    --decorative-base: {{text}} !important;
+}
+
+/* play button and other accent surfaces */
+.encore-dark-theme .encore-bright-accent-set {
+    --background-base: {{accent}} !important;
+    --background-highlight: {{accenthover}} !important;
+    --background-press: {{accent}} !important;
+    --text-base: {{onaccent}} !important;
+    --essential-base: {{onaccent}} !important;
+}
+
+/* font */
+:root,
+.encore-dark-theme {
+    --encore-title-font-stack: {{font}} !important;
+    --encore-body-font-stack: {{font}} !important;
+    --encore-variable-font-stack: {{font}} !important;
+    --font-family: {{font}} !important;
+}
+
+body,
+button,
+input,
+textarea,
+[data-encore-id] {
+    font-family: {{font}} !important;
+}
+
+/* background underneath the panels */
+body {
+    background-color: {{main}} !important;
+}
+
+.Root__top-container {
+    background: transparent !important;
+    isolation: isolate;
+}
+
+.Root__top-container::before {
+    content: "";
+    position: fixed;
+    inset: -{{blur}};
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient({{shade}}, {{shade}}), {{background}};
+    background-size: cover;
+    background-position: center;
+    filter: blur({{blur}});
+}
+
+.Root__main-view,
+.Root__nav-bar,
+.Root__right-sidebar {
+    background-color: {{panel}} !important;
+}
+
+.Root__now-playing-bar {
+    background-color: {{bar}} !important;
+}
+
+/* let the panel color above show through */
+.Root__nav-bar > *,
+.Root__nav-bar nav > *,
+.Root__right-sidebar > *,
+.Root__now-playing-bar > *,
+.Root__main-view .main-view-container {
+    background-color: transparent !important;
+}

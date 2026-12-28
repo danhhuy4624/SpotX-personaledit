@@ -1,7 +1,16 @@
 @echo off
-SETLOCAL ENABLEDELAYEDEXPANSION
+SETLOCAL
 
-set "SPOTIFY_PATH=%Appdata%\Spotify"
+:: Folder: first argument, then the folder SpotX installed to, then the default one
+set "SPOTIFY_PATH=%~1"
+if defined SPOTIFY_PATH if not exist "%SPOTIFY_PATH%\Spotify.exe" (
+    echo Spotify was not found in "%SPOTIFY_PATH%"
+    pause
+    exit /b 1
+)
+if not defined SPOTIFY_PATH for /f "tokens=2,*" %%a in ('reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Spotify" /v InstallLocation 2^>nul ^| find "InstallLocation"') do set "SPOTIFY_PATH=%%b"
+if not exist "%SPOTIFY_PATH%\Spotify.exe" set "SPOTIFY_PATH=%Appdata%\Spotify"
+echo Removing the patch from "%SPOTIFY_PATH%"
 
 if exist "%SPOTIFY_PATH%\chrome_elf.dll.bak" ( 
     del /s /q "%SPOTIFY_PATH%\chrome_elf.dll" > NUL 2>&1

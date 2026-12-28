@@ -99,6 +99,7 @@ jobs:
           podcasts_off = $true
           adsections_off = $true
           lyrics_block = $true
+          repo_ref = $env:GITHUB_SHA
         }
 
         if ($arch -eq 'arm64') {
@@ -130,11 +131,24 @@ jobs:
           $parameters.last_x86_full = if ($arch -eq 'x86') { $version } else { '0.0.0.0' }
         }
 
+        # x64 also covers a fresh install into a custom folder with a theme
+        if ($arch -eq 'x64') {
+          $parameters.SpotifyPath = Join-Path $env:RUNNER_TEMP 'Custom Spotify'
+          $parameters.theme = 'ocean'
+        }
+
         $spotxUrl = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/run.ps1"
         $spotxPath = Join-Path $env:RUNNER_TEMP 'spotx.ps1'
         Invoke-WebRequest -UseBasicParsing -Uri $spotxUrl -OutFile $spotxPath
         $spotxScript = [scriptblock]::Create((Get-Content -LiteralPath $spotxPath -Raw -Encoding UTF8))
         & $spotxScript @parameters
+        if ($arch -eq 'x64') {
+          if (-not (Test-Path -LiteralPath (Join-Path $parameters.SpotifyPath 'Spotify.exe'))) { throw 'Spotify is missing from the custom folder' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $spa = [IO.Compression.ZipFile]::OpenRead((Join-Path $parameters.SpotifyPath 'Apps\xpui.spa'))
+          try { if ($null -eq $spa.GetEntry('spotx-helper/theme/theme.css')) { throw 'The theme is missing from xpui.spa' } }
+          finally { $spa.Dispose() }
+        }
         'completed=true' | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
     - name: Report incomplete SpotX check
