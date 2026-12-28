@@ -150,17 +150,25 @@
     const clearTint = (panels) => {
         const page = panels[0];
         if (!page) return;
-        // The banner can sit next to the panel instead of inside it
-        let scope = page;
-        while (scope.parentElement && scope.parentElement.dataset.spotx !== 'shell' && scope.parentElement.offsetWidth <= page.offsetWidth + 20) scope = scope.parentElement;
-        const top = page.getBoundingClientRect().top;
+        // The banner and the bar at the top can sit next to the panel instead of inside it
+        const scope = page.closest('[data-spotx="shell"]') || page;
+        const { top, left } = page.getBoundingClientRect();
+        // True for parts that stay in place while the page scrolls
+        const isPinned = (node) => {
+            for (let part = node; part && part !== scope; part = part.parentElement) {
+                if (part === scroller) return false;
+                if (['sticky', 'fixed'].includes(getComputedStyle(part).position)) return true;
+            }
+            return true;
+        };
+        const headers = [];
         const wide = [];
         const photos = [];
         for (const node of scope.querySelectorAll('*')) {
             if (node === page || node.contains(page) || node.closest(LYRICS)) continue;
             if (node.offsetWidth < page.offsetWidth * 0.9 && !node.matches('img, video, canvas')) continue;
             const rect = node.getBoundingClientRect();
-            if (rect.width < page.offsetWidth * 0.9 || rect.height < 40) continue;
+            if (rect.width < page.offsetWidth * 0.9 || rect.width > page.offsetWidth * 1.05 || rect.height < 40 || Math.abs(rect.left - left) > page.offsetWidth * 0.1) continue;
             const wasBanner = node.dataset.spotx === 'banner';
             if (wasBanner || ['tint', 'header'].includes(node.dataset.spotx)) delete node.dataset.spotx;
             const style = getComputedStyle(node);
@@ -176,7 +184,16 @@
         const over = (rect, list) => list.some(([, photo]) => Math.min(photo.bottom, rect.bottom) - Math.max(photo.top, rect.top) > rect.height * 0.8);
         for (const [node, rect, style] of wide) {
             const painted = isPaint(style.backgroundColor);
+            const hasLayer = (part) => ['::before', '::after'].some((name) => {
+                const layer = getComputedStyle(node, name);
+                return layer.content !== 'none' && part(layer);
+            });
             const tinted = (part) => part.backgroundImage !== 'none' || (isPaint(part.backgroundColor) && !isThemeColor(part.backgroundColor));
+            // The bar at the top of a page, which appears while scrolling
+            if (rect.height < 100) {
+                if (rect.top > top - 10 && rect.top < top + 120 && (tinted(style) || hasLayer(tinted)) && isPinned(node)) headers.push([node, painted]);
+                continue;
+            }
             if (over(rect, banners) && !banners.some(([banner]) => node.contains(banner) || banner.contains(node))) {
                 // Shading keeps the name readable, a solid color would cover the banner while scrolling
                 const [red, green, blue, alpha = 1] = channels(style.backgroundColor);
@@ -187,15 +204,15 @@
                 continue;
             }
             if (over(rect, photos) && !painted) continue;
-            if (rect.height < 100) {
-                if (node.style.backgroundColor && Math.abs(rect.top - top) < 10 && tinted(style)) mark(node, 'header');
-            } else if (tinted(style) || ['::before', '::after'].some((name) => {
-                const part = getComputedStyle(node, name);
-                return part.content !== 'none' && tinted(part);
-            })) {
-                mark(node, 'tint');
-            }
+            if (tinted(style) || hasLayer(tinted)) mark(node, 'tint');
         }
+        // It can have several layers, only one of them gets the theme color
+        const rows = new Map();
+        for (const [node, painted] of headers) {
+            const row = Math.round(node.getBoundingClientRect().top / 20);
+            if (!rows.has(row) || (painted && !rows.get(row)[1])) rows.set(row, [node, painted]);
+        }
+        for (const [node] of headers) mark(node, [...rows.values()].some(([main]) => main === node) ? 'header' : 'tint');
     };
 
     // Dark gray cards with a fixed color ignore Spotify's color tokens
@@ -294,6 +311,8 @@
                     if (!large) continue;
                     if (node.dataset.spotx === 'clear' || (isPainted(node) && !node.matches('img, video, canvas'))) role = 'clear';
                 } else if (rect.width >= width * 0.6 && rect.top >= height * 0.7 && rect.height >= 40) {
+                    role = 'bar';
+                } else if (rect.width >= width * 0.9 && rect.top < 10 && rect.height >= 40 && rect.height <= 120 && (node.dataset.spotx === 'bar' || isPainted(node))) {
                     role = 'bar';
                 } else if (rect.width < 56 || rect.height < height * 0.4) {
                     continue;
@@ -572,7 +591,7 @@
                 el('h3', { textContent: 'Background' }), el('div', { className: 'spotx-row' }, imageFile, noImage), link,
                 slider('Darken', 'shade', 1, 0.05), slider('Blur', 'blur', 40, 1),
                 el('h3', { textContent: 'Opacity over the background' }),
-                slider('Panels', 'panelOpacity', 1, 0.05), slider('Player bar', 'barOpacity', 1, 0.05), slider('Cards and lists', 'cardOpacity', 1, 0.05)),
+                slider('Panels', 'panelOpacity', 1, 0.05), slider('Top and player bar', 'barOpacity', 1, 0.05), slider('Cards and lists', 'cardOpacity', 1, 0.05)),
             el('footer', {}, off, reset));
 
         // Typing here must not trigger Spotify's keyboard shortcuts
@@ -627,6 +646,7 @@
         }, true);
 
         let resizing = 0;
+        let settling = 0;
         let waiting = false;
         const schedule = () => {
             if (waiting) return;
@@ -648,6 +668,8 @@
             if (!page || target.offsetWidth < window.innerWidth * 0.3 || target.scrollHeight <= target.clientHeight) return;
             scroller = target;
             fade();
+            clearTimeout(settling);
+            settling = setTimeout(schedule, 100);
         }, { capture: true, passive: true });
         window.addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(layout, 200); });
         setTimeout(place, 10500);

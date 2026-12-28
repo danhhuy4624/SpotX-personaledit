@@ -77,7 +77,7 @@ body {
 }
 
 [data-spotx="bar"] {
-    background-color: var(--spotx-bar) !important;
+    background: var(--spotx-bar) !important;
 }
 
 /* large layers inside a panel or the player bar, so its color is not painted twice */
@@ -142,6 +142,11 @@ body {
 }
 
 /* the bar that stays at the top while scrolling, tracks pass underneath it */
+[data-spotx="header"]::before,
+[data-spotx="header"]::after {
+    background: none !important;
+}
+
 [data-spotx="header"] {
     background: var(--spotx-surface) !important;
     backdrop-filter: blur(16px);
