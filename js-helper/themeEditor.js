@@ -213,10 +213,24 @@
     const LYRICS = '[data-testid="lyrics-npv-section"], [data-spotx="lyrics"]';
     const channels = (color) => (color.match(/[\d.]+/g) || []).map(Number);
 
+    // Spotify draws a black frame around the "Now playing" view while it slides or is expanded
+    const unframe = (node) => {
+        if (node.hasAttribute('data-spotx-frame')) return;
+        const { boxShadow, borderTopWidth, borderLeftWidth, borderTopColor, borderLeftColor, outlineStyle, outlineWidth } = getComputedStyle(node);
+        // Only shadows without blur, a soft shadow is not a frame
+        const ring = (boxShadow.match(/-?[\d.]+px -?[\d.]+px 0px -?[\d.]+px(?! inset)/g) || []).some((part) => part.split(' ').some((value) => Math.abs(parseFloat(value)) >= 4));
+        const border = (parseFloat(borderTopWidth) >= 4 && isPaint(borderTopColor)) || (parseFloat(borderLeftWidth) >= 4 && isPaint(borderLeftColor));
+        if (ring || border || (outlineStyle !== 'none' && parseFloat(outlineWidth) >= 4)) node.dataset.spotxFrame = '';
+    };
+
     let scroller = null;
     const scrolled = () => (scroller && scroller.isConnected ? scroller.scrollTop : 0);
     let bannerHeight = 0;
-    const fade = () => set('fade', bannerHeight ? Math.max(0, 1 - scrolled() / (bannerHeight * 0.8)) : 1);
+    const fade = () => {
+        const left = bannerHeight ? Math.max(0, 1 - scrolled() / (bannerHeight * 0.8)) : 1;
+        set('fade', left);
+        set('soften', `${((1 - left) * 16).toFixed(1)}px`);
+    };
 
     // Artist, album and playlist pages are tinted with a color from the cover, which would hide the background
     const clearTint = (panels) => {
@@ -240,18 +254,24 @@
             if (node === page || node.contains(page) || node.closest(LYRICS)) continue;
             if (node.offsetWidth < page.offsetWidth * 0.9 && !node.matches('img, video, canvas')) continue;
             const rect = node.getBoundingClientRect();
-            if (rect.width < page.offsetWidth * 0.9 || rect.width > page.offsetWidth * 1.05 || rect.height < 40 || Math.abs(rect.left - left) > page.offsetWidth * 0.1) continue;
-            const wasBanner = node.dataset.spotx === 'banner';
-            if (wasBanner || ['tint', 'header'].includes(node.dataset.spotx)) delete node.dataset.spotx;
+            const edge = page.offsetWidth * 0.1;
+            if (rect.height < 40 || rect.left > left + edge || rect.right < left + page.offsetWidth - edge) continue;
+            if (['banner', 'layer', 'shade', 'tint', 'header'].includes(node.dataset.spotx)) delete node.dataset.spotx;
             const style = getComputedStyle(node);
-            const atTop = Math.abs(rect.top + scrolled() - top) < 10 ||
-                (Math.abs(rect.top - top) < 10 && (wasBanner || !scroller || !scroller.contains(node)));
-            if (isPhoto(node, style)) photos.push([node, rect, atTop]);
-            else wide.push([node, rect, style]);
+            const layered = ['::before', '::after'].some((name) => {
+                const layer = getComputedStyle(node, name);
+                return layer.content !== 'none' && isPhoto(node, layer);
+            });
+            // The banner can be larger than the page, because Spotify zooms it
+            if (isPhoto(node, style) || layered) photos.push([node, rect, layered]);
+            else if (rect.width <= page.offsetWidth * 1.05 && Math.abs(rect.left - left) <= edge) wide.push([node, rect, style]);
         }
-        const banners = photos.filter(([, rect, atTop]) => atTop && rect.height >= 100);
+        // A picture as wide as the page that starts at its top, or that stays in place while the page scrolls
+        const pictures = photos.filter(([node, rect]) => rect.height >= 100 && rect.top < top + rect.height &&
+            (Math.abs(rect.top + scrolled() - top) < 80 || isPinned(node)));
+        const banners = pictures.filter(([node]) => !pictures.some(([other]) => other !== node && other.contains(node)));
         bannerHeight = Math.max(0, ...banners.map(([, rect]) => rect.height));
-        for (const [node] of banners) mark(node, 'banner');
+        for (const [node, , layered] of banners) mark(node, layered || node.textContent.trim() ? 'layer' : 'banner');
 
         const over = (rect, list) => list.some(([, photo]) => Math.min(photo.bottom, rect.bottom) - Math.max(photo.top, rect.top) > rect.height * 0.8);
         for (const [node, rect, style] of wide) {
@@ -272,7 +292,9 @@
                 const shading = !painted || (alpha < 1 && Math.max(red, green, blue) - Math.min(red, green, blue) < 10);
                 const pinned = !scroller || !scroller.contains(node);
                 if (!shading) mark(node, 'tint');
-                else if ((painted || style.backgroundImage !== 'none') && pinned) mark(node, 'banner');
+                else if (painted || style.backgroundImage !== 'none' || hasLayer((part) => part.backgroundImage !== 'none')) {
+                    mark(node, pinned && !node.textContent.trim() ? 'banner' : 'shade');
+                }
                 continue;
             }
             if (over(rect, photos) && !painted) continue;
@@ -304,10 +326,21 @@
 
     const isVisible = (node) => !node.checkVisibility || node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
 
-    // Full screen lyrics lie over the normal panels, which would show through a see-through color
+    // The top bar is the largest part around the profile button without any panel in it
+    const topBar = () => {
+        const others = [stage, ...document.querySelectorAll('[data-spotx="panel"]')].filter(Boolean);
+        let bar = document.querySelector(PROFILE);
+        while (bar && bar.parentElement && bar.parentElement !== document.body && bar.parentElement.offsetHeight <= 120 &&
+            !others.some((node) => bar.parentElement.contains(node))) bar = bar.parentElement;
+        return bar && bar.offsetWidth >= window.innerWidth * 0.8 ? bar : null;
+    };
+
+    // Full screen lyrics and the expanded "Now playing" view lie over the normal panels, which would show through a see-through color
+    let app = null;
     let stage = null;
     const setStage = () => {
-        const covers = (rect) => rect.width >= window.innerWidth * 0.85 && rect.height >= window.innerHeight * 0.85;
+        // The top bar and the player can stay visible around it
+        const covers = (rect) => rect.width >= window.innerWidth * 0.85 && rect.height >= Math.max(window.innerHeight * 0.5, window.innerHeight - 200);
         const panels = [...document.querySelectorAll('[data-spotx="panel"], [data-spotx="bar"]')];
         const profile = document.querySelector(PROFILE);
         const lyrics = [...document.querySelectorAll(`[style*="--lyrics-color-background"], ${LYRICS}`)].find((node) => {
@@ -315,37 +348,54 @@
             return rect.width >= window.innerWidth * 0.85 && rect.height >= window.innerHeight * 0.5 && isVisible(node);
         });
 
+        // The largest part around a node that covers the window without any other panel in it
+        const largest = (start) => {
+            let result = null;
+            for (let node = start; node && node !== document.body; node = node.parentElement) {
+                if ((profile && node.contains(profile)) || panels.some((panel) => panel !== node && node.contains(panel))) break;
+                if (covers(node.getBoundingClientRect())) result = node;
+            }
+            return result;
+        };
         let found = null;
         if (lyrics) {
             mark(lyrics, 'lyrics');
-            for (let node = lyrics; node && node !== document.body; node = node.parentElement) {
-                if ((profile && node.contains(profile)) || panels.some((panel) => panel !== node && node.contains(panel))) break;
-                if (covers(node.getBoundingClientRect())) found = node;
-            }
+            found = largest(lyrics);
+        } else if (app) {
+            // The expanded "Now playing" view, dialogs and menus are outside the app or have a role
+            const top = document.elementsFromPoint(window.innerWidth / 2, window.innerHeight / 2).find((node) => app.contains(node));
+            if (top && !top.closest('[role="dialog"], [aria-modal="true"]')) found = largest(top);
         }
         if (stage && stage !== found) stage.removeAttribute('data-spotx-stage');
         stage = found;
-        if (stage) stage.dataset.spotxStage = '';
+        if (stage) {
+            // In real full screen the view keeps the color that Spotify gives it
+            const kind = lyrics ? 'lyrics' : stage.getBoundingClientRect().height < window.innerHeight * 0.97 ? 'view' : 'full';
+            if (stage.dataset.spotxStage !== kind) stage.dataset.spotxStage = kind;
+            for (let node = stage; node && node !== document.body; node = node.parentElement) unframe(node);
+            for (const node of stage.querySelectorAll('*')) {
+                if (node.offsetHeight >= window.innerHeight * 0.5) unframe(node);
+            }
+        }
 
         const area = stage && stage.getBoundingClientRect();
-        const behind = !stage ? [] : panels.filter((panel) => {
-            if (panel.contains(stage) || stage.contains(panel)) return false;
-            const rect = panel.getBoundingClientRect();
+        const isBehind = (rect) => {
             const across = Math.min(rect.right, area.right) - Math.max(rect.left, area.left);
             const down = Math.min(rect.bottom, area.bottom) - Math.max(rect.top, area.top);
             return across > 0 && down > 0 && across * down > rect.width * rect.height * 0.5;
-        });
-        // The top bar is not a panel, it is the largest part around the profile button without any panel in it
-        if (stage && profile && !stage.contains(profile)) {
-            let bar = profile;
-            while (bar.parentElement !== document.body && ![stage, ...panels].some((node) => bar.parentElement.contains(node))) bar = bar.parentElement;
-            const rect = bar.getBoundingClientRect();
-            if (rect.height < window.innerHeight * 0.3) behind.push(bar);
-        }
+        };
+        const behind = !stage ? [] : panels.filter((panel) => !panel.contains(stage) && !stage.contains(panel) && isBehind(panel.getBoundingClientRect()));
+        const bar = stage && topBar();
+        if (bar && !behind.includes(bar) && !bar.contains(stage) && !stage.contains(bar) && isBehind(bar.getBoundingClientRect())) behind.push(bar);
         for (const node of document.querySelectorAll('[data-spotx-hidden]')) {
             if (!behind.includes(node)) node.removeAttribute('data-spotx-hidden');
         }
         for (const node of behind) node.dataset.spotxHidden = '';
+        // The view can be a part of a panel, which then only loses its color
+        for (const node of panels) {
+            const around = !!stage && node !== stage && node.contains(stage);
+            if (around !== node.hasAttribute('data-spotx-around')) node.toggleAttribute('data-spotx-around', around);
+        }
     };
 
     const layout = () => {
@@ -370,7 +420,7 @@
         const fills = (rect) => rect.width >= width * 0.95 && rect.height >= height * 0.9;
 
         // The app is the smallest full-window element around the profile button
-        let app = document.querySelector(PROFILE);
+        app = document.querySelector(PROFILE);
         while (app && app !== document.body && !fills(app.getBoundingClientRect())) app = app.parentElement;
         if (!app || app === document.body) app = document.querySelector('.Root__top-container');
         if (!app) return;
@@ -393,7 +443,12 @@
                     role = 'bar';
                 } else if (rect.width >= width * 0.9 && rect.top < 10 && rect.height >= 40 && rect.height <= 120 && (node.dataset.spotx === 'bar' || isPainted(node))) {
                     role = 'bar';
-                } else if (rect.width < 56 || rect.height < height * 0.4) {
+                } else if (rect.height < height * 0.4) {
+                    continue;
+                } else if (rect.width < 56) {
+                    // The gap between two panels, or the edge of a closed panel
+                    unframe(node);
+                    if (depth < 16) visit(node, '', depth + 1);
                     continue;
                 } else if (fills(rect)) {
                     // Something laid over the whole app, such as the full screen player, keeps its color
@@ -408,6 +463,22 @@
             }
         };
         visit(app, '', 0);
+        // Spotify can give the parts around a panel a color later, such as while the pointer is over "Now playing"
+        for (const panel of document.querySelectorAll('[data-spotx="panel"]')) {
+            unframe(panel);
+            for (let node = panel.parentElement; node && node !== app && app.contains(node); node = node.parentElement) {
+                if (!['panel', 'bar', 'clear', 'lyrics'].includes(node.dataset.spotx)) mark(node, 'shell');
+                unframe(node);
+            }
+        }
+        const bar = topBar();
+        if (bar) {
+            mark(bar, 'bar');
+            // The window buttons have a box of their own
+            for (const node of document.elementsFromPoint(width - 20, 10)) {
+                if (node !== bar && app.contains(node) && !node.contains(bar) && !node.matches('button, button *') && node.offsetHeight <= 120 && node.offsetWidth < width * 0.3 && isPainted(node)) mark(node, 'clear');
+            }
+        }
         const panels = [...document.querySelectorAll('[data-spotx="panel"]')].sort((a, b) => b.offsetWidth - a.offsetWidth);
         clearTint(panels);
         markCards(panels);
@@ -881,15 +952,16 @@
 
         let resizing = 0;
         let settling = 0;
+        const isLarge = (node) => node.offsetWidth > window.innerWidth * 0.3 || node.offsetHeight > window.innerHeight * 0.4;
         new MutationObserver((changes) => {
             if (waiting) return;
             // The cover color arrives later as an inline style, other style changes are progress bars and the like
             const relevant = changes.some(({ type, target, attributeName }) => type === 'childList' ||
-                ((attributeName === 'class' || /background|--/.test(target.getAttribute('style'))) && target.offsetWidth > window.innerWidth * 0.3));
+                ((attributeName === 'class' || /background|--/.test(target.getAttribute('style'))) && isLarge(target)));
             if (relevant || stage) schedule();
         }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
         for (const type of ['transitionend', 'animationend']) {
-            document.addEventListener(type, ({ target }) => { if (stage || target.offsetWidth > window.innerWidth * 0.3) schedule(); }, true);
+            document.addEventListener(type, ({ target }) => { if (stage || isLarge(target)) schedule(); }, true);
         }
         document.addEventListener('scroll', ({ target }) => {
             const page = target.nodeType === 1 && target.closest('[data-spotx="panel"]');

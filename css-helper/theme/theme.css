@@ -88,12 +88,26 @@ body {
     background: transparent !important;
 }
 
+/* black frame around the "Now playing" view, it appears on hover and when the view is expanded */
+[data-spotx="shell"],
+[data-spotx="panel"],
+[data-spotx-frame] {
+    box-shadow: none !important;
+    border-color: transparent !important;
+    outline-color: transparent !important;
+}
+
 [data-spotx="panel"] {
     background-color: var(--spotx-panel) !important;
 }
 
 [data-spotx="bar"] {
     background: var(--spotx-bar) !important;
+}
+
+/* the panel that holds the expanded "Now playing" view */
+[data-spotx-around] {
+    background: transparent !important;
 }
 
 /* large layers inside a panel or the player bar, so its color is not painted twice */
@@ -108,10 +122,37 @@ body {
     background: none !important;
 }
 
-/* artist banner, it stays in place behind the page and fades out while scrolling */
-[data-spotx="banner"] {
+/* artist banner, it melts into the background at the bottom, and blurs and fades out while scrolling */
+[data-spotx="banner"],
+[data-spotx="layer"]::before,
+[data-spotx="layer"]::after {
     background-color: transparent !important;
     opacity: var(--spotx-fade) !important;
+    filter: blur(var(--spotx-soften)) !important;
+    -webkit-mask-image: linear-gradient(to bottom, #000 30%, rgba(0, 0, 0, 0.7) 60%, transparent) !important;
+    mask-image: linear-gradient(to bottom, #000 30%, rgba(0, 0, 0, 0.7) 60%, transparent) !important;
+}
+
+/* the lower part is blurred more and more, this has no effect on img elements */
+[data-spotx="banner"]::after {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    background: none !important;
+    backdrop-filter: blur(12px);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 35%, #000 85%);
+    mask-image: linear-gradient(to bottom, transparent 35%, #000 85%);
+    pointer-events: none;
+}
+
+/* shading that keeps the artist's name readable, without a hard edge at the bottom */
+[data-spotx="shade"] {
+    background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.45) 65%, transparent) !important;
+}
+
+[data-spotx="shade"]::before,
+[data-spotx="shade"]::after {
+    background: none !important;
 }
 
 /* gray cards that do not use the color tokens, such as About on artist pages */
@@ -142,15 +183,20 @@ body {
 }
 
 /* full screen lyrics, the color belongs to the whole view and not to the part that scrolls */
-:is(#spotx-rank, [data-spotx-stage]) {
+:is(#spotx-rank, [data-spotx-stage="lyrics"]) {
     background: var(--spotx-lyrics) !important;
 }
 
-:is(#spotx-rank, [data-spotx-stage]) :is(#spotx-rank, [data-spotx="lyrics"], [data-testid="lyrics-npv-section"]) {
+:is(#spotx-rank, [data-spotx-stage="lyrics"]) :is(#spotx-rank, [data-spotx="lyrics"], [data-testid="lyrics-npv-section"]) {
     background: transparent !important;
 }
 
-/* panels behind the full screen lyrics */
+/* expanded "Now playing" view */
+[data-spotx-stage="view"] {
+    background: var(--spotx-panel) !important;
+}
+
+/* panels behind the full screen lyrics or the expanded "Now playing" view */
 [data-spotx-hidden] {
     visibility: hidden !important;
     opacity: 0 !important;
