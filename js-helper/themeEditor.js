@@ -18,6 +18,29 @@
     const isGradient = (value) => /^(linear|radial|conic)-gradient\([#\w\s.,%()-]+\)$/.test(value);
     const clamp = (value, max, fallback) => (Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : fallback);
 
+    // ---- color math ----
+
+    const READABLE = 4.5; // WCAG AA for normal text
+    const toRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.substr(i, 2), 16));
+    const toHex = (rgb) => `#${rgb.map((value) => Math.round(value).toString(16).padStart(2, '0')).join('')}`;
+    const mix = (top, bottom, amount) => top.map((value, i) => value * amount + bottom[i] * (1 - amount));
+    const luminance = (rgb) => {
+        const [red, green, blue] = rgb.map((value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const contrast = (a, b) => {
+        const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+        return (light + 0.05) / (dark + 0.05);
+    };
+    const worst = (color, surfaces) => Math.min(...surfaces.map((surface) => contrast(color, surface)));
+    // The color itself if it can be read on all surfaces, else moved toward white or black until it can
+    const readable = (color, surfaces, target = READABLE) => {
+        const end = [[255, 255, 255], [0, 0, 0]].sort((a, b) => worst(b, surfaces) - worst(a, surfaces))[0];
+        let result = color;
+        for (let step = 1; step <= 10 && worst(result, surfaces) < target; step += 1) result = mix(end, color, step / 10).map(Math.round);
+        return result;
+    };
+
     // ---- settings ----
 
     const fromPreset = (name) => {
@@ -57,13 +80,20 @@
 
     let state = load();
 
+    let saving = 0;
     const save = () => {
+        clearTimeout(saving);
+        saving = 0;
         try {
             localStorage.setItem(STORE, JSON.stringify(state));
         } catch (e) {
             say('Your changes could not be saved.');
         }
     };
+
+    // Sliders and color pickers change many times per second
+    const saveSoon = () => { clearTimeout(saving); saving = setTimeout(save, 250); };
+    window.addEventListener('pagehide', () => { if (saving) save(); });
 
     // ---- files chosen in the editor are kept in IndexedDB ----
 
@@ -85,6 +115,14 @@
     const getFile = async (key) => {
         const value = await files('readonly', (store) => store.get(key));
         return new Blob([value.data], { type: value.type });
+    };
+
+    // Files stay for Undo while the editor is open, then the unused ones are removed
+    let picking = 0;
+    const dropUnusedFiles = () => {
+        if (picking) return;
+        const unused = ['font', 'background'].filter((key) => !state[`${key}File`]);
+        if (unused.length) files('readwrite', (store) => unused.map((key) => store.delete(key))[0]).catch(() => {});
     };
 
     const loadImage = (url) => new Promise((resolve, reject) => {
@@ -112,11 +150,45 @@
         }
     };
 
+    // Pictures larger than a 4K screen only cost memory
+    const MAX_SIDE = 3840;
+    const shrink = async (file) => {
+        if (file.type === 'image/gif') return file;
+        const bitmap = await createImageBitmap(file);
+        const scale = MAX_SIDE / Math.max(bitmap.width, bitmap.height);
+        if (scale >= 1) { bitmap.close(); return file; }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(bitmap.width * scale);
+        canvas.height = Math.round(bitmap.height * scale);
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+        return new Promise((resolve) => { canvas.toBlob((blob) => resolve(blob || file), 'image/webp', 0.9); });
+    };
+
+    // A dark and a bright color of the picture, to check that text can be read over it
+    const sample = async (url) => {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        const size = 48;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        context.fillStyle = state.colors.main;
+        context.fillRect(0, 0, size, size);
+        context.drawImage(image, 0, 0, size, size);
+        const { data } = context.getImageData(0, 0, size, size);
+        const pixels = [];
+        for (let i = 0; i < data.length; i += 4) pixels.push([data[i], data[i + 1], data[i + 2]]);
+        pixels.sort((a, b) => luminance(a) - luminance(b));
+        return [0.05, 0.95].map((part) => pixels[Math.floor(pixels.length * part)]);
+    };
+
     // ---- applying ----
 
     const root = document.documentElement;
     const sheet = document.querySelector('link[href$="spotx-helper/theme/theme.css"]');
-    const rgba = (hex, alpha) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.substr(i, 2), 16)).join(', ')}, ${alpha})`;
+    const rgba = (hex, alpha) => `rgba(${toRgb(hex).join(', ')}, ${alpha})`;
     const set = (name, value) => root.style.setProperty(`--spotx-${name}`, value);
 
     // Spotify's class names change between versions, so the layout is found by size and position
@@ -283,6 +355,13 @@
         setStage();
     };
 
+    let waiting = false;
+    const schedule = () => {
+        if (waiting) return;
+        waiting = true;
+        setTimeout(() => { waiting = false; if (button) place(); layout(); }, 100);
+    };
+
     const findPanels = () => {
         if (!backdrop.isConnected) document.body.prepend(backdrop);
 
@@ -340,6 +419,8 @@
     let fontKey = '';
     let imageKey = '';
     let imageCss = '';
+    let imageLink = '';
+    let samples = [];
     let fileVersion = 0;
 
     const applyFont = async () => {
@@ -363,6 +444,8 @@
         if (!state.backgroundFile) {
             imageKey = '';
             const link = /^https:\/\//i.test(state.background);
+            // Pictures from other sites cannot be sampled
+            samples = link ? [] : (state.background.match(/#[0-9a-f]{6}\b/gi) || []).map(toRgb);
             set('background', link ? `url(${JSON.stringify(state.background)})` : isGradient(state.background) ? state.background : plain);
             return;
         }
@@ -371,12 +454,48 @@
             imageKey = key;
             const url = await imageUrl(await getFile('background'));
             if (imageKey !== key) return;
+            if (imageLink) URL.revokeObjectURL(imageLink);
+            imageLink = url;
             imageCss = `url(${JSON.stringify(url)})`;
+            set('background', imageCss);
+            samples = await sample(url).catch(() => []);
+            if (imageKey === key) refresh();
+            return;
         }
         if (imageCss) set('background', imageCss);
     };
 
-    const apply = () => {
+    // ---- readability ----
+
+    // What text in the panels is seen on, with the picture, the shade and the panel color on top of each other
+    const surfaces = (values, picture) => {
+        const main = toRgb(values.colors.main);
+        return picture.map((color) => mix(main, mix(main, color, clamp(values.shade, 1, 0)), clamp(values.panelOpacity, 1, 0.6)));
+    };
+    const isPictureReadable = (values, picture) => !picture.length ||
+        ['text', 'subtext'].every((key) => worst(toRgb(values.colors[key]), surfaces(values, picture)) >= READABLE);
+    const neededShade = (values, picture, from) => {
+        let shade = from;
+        while (shade < 1 && !isPictureReadable({ ...values, shade }, picture)) shade = Math.min(1, Math.round((shade + 0.05) * 100) / 100);
+        return shade;
+    };
+
+    // Colors that are too close to what they are shown on, with a replacement for each
+    const fixColors = (values) => {
+        const { main, elevated, accent } = values.colors;
+        const pairs = { text: [main, elevated], subtext: [main, elevated], accent: [main], onAccent: [accent] };
+        const colors = {};
+        for (const [key, on] of Object.entries(pairs)) {
+            // Text on the accent has to fit the accent that is used in the end
+            const under = (key === 'onAccent' && colors.accent ? [colors.accent] : on).map(toRgb);
+            if (worst(toRgb(values.colors[key]), under) < READABLE) colors[key] = toHex(readable(toRgb(values.colors[key]), under));
+        }
+        const lyrics = toRgb(values.lyrics || elevated);
+        const lyricsText = toRgb(values.lyricsText || colors.text || values.colors.text);
+        return { colors, lyricsText: worst(lyricsText, [lyrics]) < READABLE ? toHex(readable(lyricsText, [lyrics])) : '' };
+    };
+
+    const apply = (now = true) => {
         if (sheet) sheet.disabled = !state.on;
         for (const key of Object.keys(COLORS)) set(key, state.colors[key]);
         set('panel', rgba(state.colors.main, clamp(state.panelOpacity, 1, 0.6)));
@@ -387,48 +506,88 @@
         set('lyricsText', lyricsColor('lyricsText'));
         set('lyricsDim', rgba(lyricsColor('lyricsText'), 0.55));
         set('shade', rgba(state.colors.main, clamp(state.shade, 1, 0)));
-        layout();
+        for (const [name, alpha] of [['tint', 0.1], ['tintHover', 0.16], ['tintPress', 0.07]]) set(name, rgba(state.colors.text, alpha));
+        set('scroll', rgba(state.colors.subtext, 0.5));
+        // Finding the panels is slow, so it waits while a slider or a color picker moves
+        if (now) layout(); else schedule();
         set('blur', `${clamp(state.blur, 100, 0)}px`);
         applyFont().catch(() => { set('font', DEFAULT_FONT); say('The font file could not be used.'); });
         applyBackground().catch(() => { set('background', `linear-gradient(${state.colors.main}, ${state.colors.main})`); say('The background image could not be used.'); });
     };
 
     const change = (values) => {
+        const wasOn = state.on;
         state = { ...state, on: true, ...values };
-        apply();
-        save();
+        if (undo) say('');
+        apply(!wasOn);
+        saveSoon();
         refresh();
     };
 
     // ---- editor ----
 
     const css = `
-#spotx-theme-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: 0 8px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #b3b3b3; cursor: pointer; -webkit-app-region: no-drag; }
-#spotx-theme-button:hover, #spotx-theme-button:focus-visible { color: #fff; background: rgba(255, 255, 255, .12); }
-#spotx-theme-button.spotx-floating { position: fixed; left: 12px; bottom: 100px; margin: 0; z-index: 9998; background: #2a2a2a; color: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
-#spotx-theme-panel { position: fixed; top: 72px; right: 16px; bottom: 104px; width: 340px; max-width: calc(100vw - 32px); max-height: 640px; z-index: 9999; display: flex; flex-direction: column; overflow: hidden; border-radius: 8px; background: #1f1f1f; color: #fff; font-size: 14px; line-height: 1.4; box-shadow: 0 8px 32px rgba(0, 0, 0, .6); -webkit-app-region: no-drag; }
+#spotx-theme-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: 0 8px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-subdued, #b3b3b3); cursor: pointer; -webkit-app-region: no-drag; }
+#spotx-theme-button:hover, #spotx-theme-button:focus-visible, #spotx-theme-button[aria-expanded=true] { color: var(--text-base, #fff); background: var(--background-tinted-highlight, rgba(255, 255, 255, .12)); }
+#spotx-theme-button:focus-visible { outline: 2px solid var(--text-base, #fff); outline-offset: 2px; }
+#spotx-theme-button.spotx-floating { position: fixed; left: 12px; bottom: 100px; margin: 0; z-index: 9998; background: var(--background-elevated-base, #2a2a2a); color: var(--text-base, #fff); box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+#spotx-theme-panel { position: fixed; top: 72px; right: 16px; bottom: 104px; width: 344px; max-width: calc(100vw - 32px); max-height: 780px; z-index: 9999; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--ed-line); border-radius: 8px; background: var(--ed-surface); color: var(--ed-text); font-size: 14px; line-height: 1.4; box-shadow: 0 8px 32px rgba(0, 0, 0, .6); -webkit-app-region: no-drag; }
 #spotx-theme-panel[hidden] { display: none; }
 #spotx-theme-panel * { box-sizing: border-box; }
 #spotx-theme-panel header, #spotx-theme-panel footer { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
-#spotx-theme-panel header strong { flex: 1; font-size: 16px; }
-#spotx-theme-panel main { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 8px; }
-#spotx-theme-panel h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 700; color: #fff; }
-#spotx-theme-panel label { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; color: #d0d0d0; }
+#spotx-theme-panel footer { border-top: 1px solid var(--ed-line); }
+#spotx-theme-panel h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 700; color: inherit; }
+#spotx-theme-panel main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 8px; }
+#spotx-theme-panel h3, #spotx-theme-panel h4 { margin: 0; font-size: 14px; font-weight: 700; color: inherit; }
+#spotx-theme-panel h4 { margin: 12px 0 4px; font-size: 13px; }
+#spotx-theme-panel details { margin-top: 4px; padding-bottom: 8px; border-top: 1px solid var(--ed-line); }
+#spotx-theme-panel details:not([open]) { padding-bottom: 0; }
+#spotx-theme-panel summary { display: flex; align-items: center; justify-content: space-between; min-height: 40px; margin-top: 4px; border-radius: 4px; list-style: none; cursor: pointer; }
+#spotx-theme-panel summary::-webkit-details-marker { display: none; }
+#spotx-theme-panel summary::after { content: ''; width: 7px; height: 7px; margin-right: 4px; border: solid var(--ed-subtext); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+#spotx-theme-panel details[open] > summary::after { transform: rotate(-135deg); }
+#spotx-theme-panel summary:hover::after { border-color: var(--ed-text); }
+#spotx-theme-panel label { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; color: var(--ed-subtext); }
 #spotx-theme-panel label > span:last-child { display: flex; align-items: center; gap: 8px; }
-#spotx-theme-panel input[type=text], #spotx-theme-panel select { height: 32px; padding: 0 8px; border: 1px solid #7c7c7c; border-radius: 4px; background: #121212; color: #fff; font-size: 14px; }
-#spotx-theme-panel input[type=text]:invalid, #spotx-theme-panel .spotx-bad { border-color: #ff6b7a; }
+#spotx-theme-panel input[type=text], #spotx-theme-panel select { height: 32px; padding: 0 8px; border: 1px solid var(--ed-border); border-radius: 4px; background: var(--ed-field); color: var(--ed-text); font-size: 14px; }
+#spotx-theme-panel select option { background: var(--ed-surface); color: var(--ed-text); }
+#spotx-theme-panel input::placeholder { color: var(--ed-subtext); opacity: 1; }
+#spotx-theme-panel input[type=text].spotx-bad { border-color: var(--ed-warning); }
 #spotx-theme-panel .spotx-hex { width: 84px; }
-#spotx-theme-panel .spotx-wide { width: 100%; margin-top: 4px; }
+#spotx-theme-panel .spotx-wide { width: 100%; margin-top: 8px; }
 #spotx-theme-panel input[type=color] { width: 32px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
 #spotx-theme-panel .spotx-amount { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
-#spotx-theme-panel input[type=range] { width: 130px; accent-color: #fff; }
-#spotx-theme-panel button { min-height: 32px; padding: 0 12px; border: 1px solid #7c7c7c; border-radius: 16px; background: transparent; color: #fff; font-size: 13px; cursor: pointer; }
-#spotx-theme-panel button:hover { border-color: #fff; }
-#spotx-theme-panel button.spotx-on { background: #fff; border-color: #fff; color: #000; }
-#spotx-theme-panel :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-#spotx-theme-panel .spotx-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-#spotx-theme-panel [role=status] { padding: 0 16px; color: #ffb4a8; }
-#spotx-theme-panel [role=status]:empty { display: none; }`;
+#spotx-theme-panel input[type=range] { width: 120px; accent-color: var(--ed-accent); cursor: pointer; }
+#spotx-theme-panel button { min-height: 32px; padding: 0 12px; border: 1px solid var(--ed-border); border-radius: 16px; background: transparent; color: var(--ed-text); font-size: 13px; cursor: pointer; }
+#spotx-theme-panel button:hover { border-color: var(--ed-text); background: var(--ed-field); }
+#spotx-theme-panel button.spotx-on { background: var(--ed-accent); border-color: var(--ed-accent); color: var(--ed-onAccent); }
+#spotx-theme-panel :focus-visible { outline: 2px solid var(--ed-text); outline-offset: 2px; }
+#spotx-theme-panel .spotx-row { display: flex; flex-wrap: wrap; gap: 8px; }
+#spotx-theme-panel .spotx-themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding-top: 4px; }
+#spotx-theme-panel button.spotx-theme { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 4px 4px 6px; border-color: transparent; border-radius: 8px; color: var(--ed-subtext); font-size: 12px; text-align: center; }
+#spotx-theme-panel button.spotx-theme.spotx-on { border-color: var(--ed-accent); background: var(--ed-field); color: var(--ed-text); font-weight: 700; }
+#spotx-theme-panel .spotx-preview { display: flex; align-items: flex-end; justify-content: space-between; width: 100%; height: 44px; padding: 6px; border: 1px solid var(--ed-line); border-radius: 5px; }
+#spotx-theme-panel .spotx-preview i { width: 24px; height: 4px; margin-bottom: 4px; border-radius: 2px; }
+#spotx-theme-panel .spotx-preview i + i { width: 12px; height: 12px; margin: 0; border-radius: 50%; }
+#spotx-theme-panel .spotx-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 8px 16px; border-top: 1px solid var(--ed-line); background: var(--ed-field); }
+#spotx-theme-panel .spotx-notice[hidden], #spotx-theme-panel .spotx-notice button[hidden] { display: none; }`;
+
+    // The editor wears the theme too, but its own text is always readable, so bad colors can be undone
+    const paintEditor = () => {
+        if (!panel) return;
+        const colors = (state.on ? state : fromPreset('spotify')).colors;
+        const surface = toRgb(colors.elevated);
+        const text = readable(toRgb(colors.text), [surface], 7);
+        const field = mix(text, surface, 0.08);
+        const accent = contrast(toRgb(colors.accent), surface) >= 3 ? toRgb(colors.accent) : text;
+        const values = {
+            surface, text, field, accent, line: mix(text, surface, 0.16), border: mix(text, surface, 0.5),
+            subtext: readable(toRgb(colors.subtext), [surface, field]), onAccent: readable(toRgb(colors.onAccent), [accent]),
+            warning: readable([255, 107, 122], [surface, field])
+        };
+        for (const [name, value] of Object.entries(values)) panel.style.setProperty(`--ed-${name}`, toHex(value));
+        panel.style.colorScheme = luminance(surface) < 0.18 ? 'dark' : 'light';
+    };
 
     const el = (tag, props = {}, ...children) => {
         const node = Object.assign(document.createElement(tag), props);
@@ -440,25 +599,43 @@
     let panel = null;
     let button = null;
     let status = null;
+    let undo = null;
     const updates = [];
-    const say = (text) => { if (status) status.textContent = text; };
-    const refresh = () => { if (panel) updates.forEach((update) => update()); };
+    // With previous settings, the message gets an Undo button
+    const say = (text, previous = null) => {
+        undo = previous;
+        if (!status) return;
+        const [message, action] = status.children;
+        message.textContent = text;
+        action.hidden = !previous;
+        status.hidden = !text;
+    };
+    const refresh = () => { if (panel) { paintEditor(); updates.forEach((update) => update()); } };
 
     const pickFile = (accept, key, onPicked) => {
         const input = el('input', { type: 'file', accept });
         input.onchange = async () => {
-            const file = input.files[0];
+            let file = input.files[0];
             if (!file) return;
             say('');
+            picking += 1;
+            let picture = [];
             try {
                 if (file.size > MAX_FILE) throw new Error('The file must be 25 MB or smaller.');
-                if (key === 'background') await imageUrl(file);
+                if (key === 'background') {
+                    const url = await imageUrl(file);
+                    picture = await sample(url).catch(() => []);
+                    URL.revokeObjectURL(url);
+                    file = await shrink(file).catch(() => file);
+                }
                 else await new FontFace('SpotX check', await file.arrayBuffer()).load().catch(() => { throw new Error('This is not a font file that Spotify can use.'); });
                 await putFile(key, file);
                 fileVersion += 1;
-                onPicked();
+                onPicked(picture);
             } catch (e) {
                 say((e && e.message) || 'The file could not be saved.');
+            } finally {
+                picking -= 1;
             }
         };
         input.click();
@@ -468,11 +645,25 @@
         let otherFont = false;
         const hasImage = () => !!state.backgroundFile || /^https:/i.test(state.background);
         // Another theme changes the colors but not a picture that the user added
-        const keptImage = () => (hasImage() ? { background: state.background, backgroundFile: state.backgroundFile, shade: state.shade, blur: state.blur } : {});
-        const presetRow = el('div', { className: 'spotx-row' });
+        const keptImage = () => (hasImage() ? { background: state.background, backgroundFile: state.backgroundFile, shade: state.shade, blur: state.blur,
+            panelOpacity: state.panelOpacity, barOpacity: state.barOpacity, cardOpacity: state.cardOpacity } : {});
+        const presetRow = el('div', { className: 'spotx-themes', role: 'group', ariaLabel: 'Themes' });
         for (const name of Object.keys(presets)) {
-            const choice = el('button', { type: 'button', textContent: name[0].toUpperCase() + name.slice(1), title: presets[name].label });
-            choice.onclick = () => { say(''); otherFont = false; change({ ...fromPreset(name), ...keptImage() }); };
+            const { label, background, colors } = presets[name];
+            const title = name[0].toUpperCase() + name.slice(1);
+            const preview = el('span', { className: 'spotx-preview', ariaHidden: 'true' }, el('i'), el('i'));
+            preview.style.background = isGradient(background || '') ? background : colors.main;
+            preview.children[0].style.background = colors.text;
+            preview.children[1].style.background = colors.accent;
+            const choice = el('button', { type: 'button', className: 'spotx-theme', title: label }, preview, title);
+            choice.onclick = () => {
+                const previous = state;
+                const custom = state.on && (!state.preset || state.lyrics || state.lyricsText);
+                say('');
+                otherFont = false;
+                change({ ...fromPreset(name), ...keptImage() });
+                if (custom) say(`${title} replaced your colors.`, previous);
+            };
             updates.push(() => {
                 const active = state.on && state.preset === name;
                 choice.classList.toggle('spotx-on', active);
@@ -483,7 +674,7 @@
 
         const colorField = (text, read, update) => {
             const picker = el('input', { type: 'color', ariaLabel: `${text} color` });
-            const hex = el('input', { type: 'text', className: 'spotx-hex', maxLength: 7, spellcheck: false, ariaLabel: `${text} color code` });
+            const hex = el('input', { type: 'text', className: 'spotx-hex', maxLength: 7, spellcheck: false, autocomplete: 'off', ariaLabel: `${text} color code` });
             picker.oninput = () => update(picker.value);
             hex.oninput = () => {
                 const value = hex.value.startsWith('#') ? hex.value : `#${hex.value}`;
@@ -505,7 +696,7 @@
         const fontSelect = el('select', {}, el('option', { value: '', textContent: "Spotify's font" }),
             ...FONTS.map((name) => el('option', { value: name, textContent: name })),
             el('option', { value: '*', textContent: 'Other' }));
-        const fontName = el('input', { type: 'text', className: 'spotx-wide', placeholder: 'Name of an installed font', ariaLabel: 'Font name' });
+        const fontName = el('input', { type: 'text', className: 'spotx-wide', placeholder: 'Name of an installed font…', ariaLabel: 'Font name', autocomplete: 'off', spellcheck: false });
         const fontFile = el('button', { type: 'button', textContent: 'Choose font file' });
         fontSelect.onchange = () => {
             otherFont = fontSelect.value === '*';
@@ -527,12 +718,12 @@
         });
 
         // Darken the first image so text stays readable, then keep what the user set
-        const withImage = (values) => ({ ...values, shade: hasImage() ? state.shade : state.shade || 0.35 });
+        const withImage = (values, picture = []) => ({ ...values, shade: hasImage() ? state.shade : neededShade(state, picture, state.shade || 0.35) });
         const imageFile = el('button', { type: 'button', textContent: 'Choose image' });
-        imageFile.onclick = () => pickFile('image/png,image/jpeg,image/webp,image/gif', 'background', () => change(withImage({ backgroundFile: 'saved' })));
+        imageFile.onclick = () => pickFile('image/png,image/jpeg,image/webp,image/gif', 'background', (picture) => change(withImage({ backgroundFile: 'saved' }, picture)));
         const noImage = el('button', { type: 'button', textContent: 'Plain color' });
         noImage.onclick = () => { say(''); link.value = ''; change({ background: '', backgroundFile: '' }); };
-        const link = el('input', { type: 'text', className: 'spotx-wide', placeholder: 'Or paste an image link and press Enter', ariaLabel: 'Image link' });
+        const link = el('input', { type: 'text', className: 'spotx-wide', placeholder: 'Or paste an image link and press Enter…', ariaLabel: 'Image link', autocomplete: 'off', spellcheck: false });
         link.onchange = async () => {
             const value = link.value.trim();
             if (!value) return;
@@ -558,6 +749,7 @@
             updates.push(() => {
                 input.value = state[key];
                 amount.textContent = max === 1 ? `${Math.round(state[key] * 100)}%` : `${state[key]}px`;
+                input.setAttribute('aria-valuetext', amount.textContent);
             });
             return field(text, input, amount);
         };
@@ -570,28 +762,69 @@
         const reset = el('button', { type: 'button', textContent: 'Reset' });
         reset.title = "Go back to Spotify's own look";
         reset.onclick = () => {
-            say('');
+            const previous = state;
             otherFont = false;
             state = initial();
             apply();
-            try { localStorage.removeItem(STORE); } catch (e) { /* nothing saved */ }
-            files('readwrite', (store) => store.clear()).catch(() => {});
+            save();
             refresh();
+            say("Back to Spotify's own look.", previous);
         };
 
-        status = el('div', { role: 'status' });
+        const undoButton = el('button', { type: 'button', textContent: 'Undo', hidden: true });
+        undoButton.onclick = () => {
+            state = undo;
+            say('');
+            apply();
+            save();
+            refresh();
+            close.focus();
+        };
+        status = el('div', { className: 'spotx-notice', role: 'status', hidden: true }, el('span'), undoButton);
+
+        const advice = el('span');
+        const fix = el('button', { type: 'button', textContent: 'Fix' });
+        const warning = el('div', { className: 'spotx-notice', role: 'status', hidden: true }, advice, fix);
+        const names = { text: 'Text', subtext: 'Secondary text', accent: 'Accent', onAccent: 'Text on accent' };
+        updates.push(() => {
+            const { colors, lyricsText } = fixColors(state);
+            const bad = [...Object.keys(colors).map((key) => names[key]), ...(lyricsText ? ['Lyrics text'] : [])];
+            const picture = !bad.length && !isPictureReadable(state, samples);
+            warning.hidden = !state.on || !(bad.length || picture);
+            const message = bad.length ? `Low contrast, hard to read: ${bad.join(', ')}` : picture ? 'Text is hard to read over this background' : '';
+            if (advice.textContent !== message) advice.textContent = message;
+        });
+        fix.onclick = () => {
+            const previous = state;
+            const { colors, lyricsText } = fixColors(state);
+            const values = { colors: { ...state.colors, ...colors } };
+            if (Object.keys(colors).length) values.preset = '';
+            if (lyricsText) values.lyricsText = lyricsText;
+            values.shade = neededShade({ ...state, ...values }, samples, state.shade);
+            change(values);
+            say('Text is readable now.', previous);
+            close.focus();
+        };
+
+        const section = (title, open, ...content) => {
+            const heading = el('summary', {}, el('h3', { textContent: title }));
+            const part = el('details', { open }, heading, ...content);
+            // Show what just opened, it can be below the visible part
+            heading.addEventListener('click', () => requestAnimationFrame(() => { if (part.open) part.scrollIntoView({ block: 'nearest' }); }));
+            return part;
+        };
         panel = el('div', { id: 'spotx-theme-panel', role: 'dialog', ariaLabel: 'Theme', hidden: true },
-            el('header', {}, el('strong', { textContent: 'Theme' }), close),
-            status,
+            el('header', {}, el('h2', { textContent: 'Theme' }), close),
             el('main', {},
                 presetRow,
-                el('h3', { textContent: 'Colors' }), ...colorFields,
-                el('h3', { textContent: 'Lyrics' }), ...lyricsFields, slider('Panel opacity', 'lyricsOpacity', 1, 0.05),
-                el('h3', { textContent: 'Font' }), field('Font', fontSelect), fontName, el('div', { className: 'spotx-row' }, fontFile),
-                el('h3', { textContent: 'Background' }), el('div', { className: 'spotx-row' }, imageFile, noImage), link,
-                slider('Darken', 'shade', 1, 0.05), slider('Blur', 'blur', 40, 1),
-                el('h3', { textContent: 'Opacity over the background' }),
-                slider('Panels', 'panelOpacity', 1, 0.05), slider('Top and player bar', 'barOpacity', 1, 0.05), slider('Cards and lists', 'cardOpacity', 1, 0.05)),
+                section('Background', true, el('div', { className: 'spotx-row' }, imageFile, noImage), link,
+                    slider('Darken', 'shade', 1, 0.05), slider('Blur', 'blur', 40, 1),
+                    el('h4', { textContent: 'Opacity over the background' }),
+                    slider('Panels', 'panelOpacity', 1, 0.05), slider('Top and player bar', 'barOpacity', 1, 0.05), slider('Cards and lists', 'cardOpacity', 1, 0.05)),
+                section('Colors', false, ...colorFields),
+                section('Lyrics', false, ...lyricsFields, slider('Panel opacity', 'lyricsOpacity', 1, 0.05)),
+                section('Font', false, field('Font', fontSelect), fontName, el('div', { className: 'spotx-row' }, fontFile))),
+            warning, status,
             el('footer', {}, off, reset));
 
         // Typing here must not trigger Spotify's keyboard shortcuts
@@ -608,7 +841,8 @@
     const toggle = (show) => {
         if (!panel) build();
         panel.hidden = !(show === undefined ? panel.hidden : show);
-        if (panel.hidden) button.focus();
+        button.setAttribute('aria-expanded', !panel.hidden);
+        if (panel.hidden) { say(''); dropUnusedFiles(); button.focus(); }
         else panel.querySelector('button').focus();
     };
 
@@ -629,7 +863,7 @@
 
     const start = () => {
         document.head.append(el('style', { textContent: css }));
-        button = el('button', { id: 'spotx-theme-button', type: 'button', title: 'Theme (Ctrl+Shift+Y)', ariaLabel: 'Theme' });
+        button = el('button', { id: 'spotx-theme-button', type: 'button', title: 'Theme (Ctrl+Shift+Y)', ariaLabel: 'Theme', ariaExpanded: 'false' });
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
         for (const [name, value] of Object.entries({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'currentColor', 'aria-hidden': true })) svg.setAttribute(name, value);
@@ -647,12 +881,6 @@
 
         let resizing = 0;
         let settling = 0;
-        let waiting = false;
-        const schedule = () => {
-            if (waiting) return;
-            waiting = true;
-            setTimeout(() => { waiting = false; place(); layout(); }, 100);
-        };
         new MutationObserver((changes) => {
             if (waiting) return;
             // The cover color arrives later as an inline style, other style changes are progress bars and the like
@@ -675,6 +903,7 @@
         setTimeout(place, 10500);
         place();
         layout();
+        dropUnusedFiles();
     };
 
     apply();
