@@ -17,6 +17,11 @@
     --essential-subdued: var(--spotx-subtext) !important;
     --essential-bright-accent: var(--spotx-accent) !important;
     --decorative-base: var(--spotx-text) !important;
+    --background-tinted-base: var(--spotx-tint) !important;
+    --background-tinted-highlight: var(--spotx-tintHover) !important;
+    --background-tinted-press: var(--spotx-tintPress) !important;
+    --text-positive: var(--spotx-accent) !important;
+    --essential-positive: var(--spotx-accent) !important;
 }
 
 /* play button and other accent surfaces */
@@ -26,6 +31,16 @@
     --background-press: var(--spotx-accent) !important;
     --text-base: var(--spotx-onAccent) !important;
     --essential-base: var(--spotx-onAccent) !important;
+}
+
+/* scroll bars and selected text */
+.os-scrollbar-handle {
+    background: var(--spotx-scroll) !important;
+}
+
+::selection {
+    background: var(--spotx-accent);
+    color: var(--spotx-onAccent);
 }
 
 /* font */
@@ -56,7 +71,8 @@ body {
 
 #spotx-theme-background {
     position: fixed;
-    inset: calc(-1 * var(--spotx-blur));
+    /* a blur reaches about 3 times its size, so the faded edge stays outside the window */
+    inset: calc(-3 * var(--spotx-blur));
     z-index: -1;
     pointer-events: none;
     background-image: linear-gradient(var(--spotx-shade), var(--spotx-shade)), var(--spotx-background);
